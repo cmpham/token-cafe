@@ -1,0 +1,1156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Token Café · Session dial simulator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0c1015;color:#ecf0f1;font:15px/1.45 system-ui,sans-serif}
+.app-header,.simulator{max-width:1160px;margin:auto;padding-inline:clamp(14px,3vw,40px)}
+.app-header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-block:25px 20px}
+.brand,.plate,.link-state,#activity time{font:600 12px/1.3 ui-monospace,monospace}
+.brand{letter-spacing:.15em;color:#9bb2ba;display:flex;align-items:center;gap:8px}
+.brand:before{content:"";width:12px;height:12px;border:2px solid #78e6d7;border-right-color:transparent;border-radius:50%;transform:rotate(-35deg)}
+h1{font-size:clamp(23px,3.5vw,36px);font-weight:570;letter-spacing:-.045em;line-height:1.12;margin:6px 0 0}
+.link-state{color:#a9efce;background:#162b25;border:1px solid #345248;border-radius:30px;padding:6px 11px;white-space:nowrap}
+.link-state.offline{color:#ffca9c;background:#2e241b;border-color:#694b32}
+.simulator{padding-bottom:24px;display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,326px);gap:18px;align-items:start}
+#tc-settings-preview,.controls section,.controls details{border:1px solid #343e47;border-radius:15px;background:#181f26;overflow:hidden;min-width:0}
+.plate{display:flex;justify-content:space-between;align-items:center;gap:12px;color:#a8bac5;letter-spacing:.025em;padding:14px 20px;border-bottom:1px solid #35414b}
+.plate b{font-weight:650;color:#e8f1f3}
+.hint{margin:10px auto 0;max-width:52ch;text-align:center;color:#b8c8d0;font-size:13px;line-height:1.5}
+.deck{padding:16px;background:#161e25;border-top:1px solid #343f48}
+.controls{display:grid;gap:12px}
+.controls section,.controls details{padding:15px 17px}
+.controls h2,.controls summary,.activity h2{font-size:15px;line-height:1.3;letter-spacing:-.015em;margin:0;font-weight:650}
+.controls summary{cursor:pointer}
+.controls h2,.controls details[open] summary{margin-bottom:13px}
+.controls label{font-size:13px;color:#bac7cf;display:block;margin:10px 0}
+.controls select,.controls input:not([type=checkbox]){display:block;width:100%;margin-top:5px}
+.controls select,.controls input[type=text],.controls input:not([type]){background:#10171d;color:#effaff;border:1px solid #42505c;border-radius:6px;padding:8px;font:inherit}
+.controls input[type=range],.controls input[type=checkbox]{accent-color:#8de9d6}
+.controls output{float:right;color:#b1efe4;font-family:ui-monospace,monospace}
+.button-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+[hidden]{display:none!important}
+button{color:#e3ecf0;background:#24313b;border:1px solid #455460;border-radius:7px;padding:7px 10px;font:inherit;cursor:pointer}
+button:enabled:hover{border-color:#9acfc7}
+button:disabled{cursor:default}
+.controls button{font-size:13px}
+.controls button:disabled{opacity:.5}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid #8df4e7;outline-offset:2px}
+.inputs button{min-height:44px;min-width:54px;font-weight:600}
+.inputs button[data-key=press]{background:#a3ecdd;color:#0b211e;padding-inline:26px;border-color:#b9f6e9}
+.inputs button[data-key=left],.inputs button[data-key=right]{font:500 23px/1 system-ui}
+.activity{border-top:1px solid #343f48;padding:14px 20px;background:#131a20}
+.activity h2{color:#cbd6dd;font-size:13px;margin-bottom:6px}
+#activity{list-style:none;padding:0;margin:0;max-height:96px;overflow:auto;color:#d0dee1;font-size:12px}
+#activity li{display:flex;gap:12px;padding:3px 0;overflow-wrap:anywhere}
+#activity time{font-weight:450;color:#8fa6b0;flex:none}
+@media(max-width:760px){.simulator{grid-template-columns:1fr;padding-inline:12px;gap:12px}.app-header{padding:15px 14px}.controls{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}.link-state{font-size:10px;padding:5px 7px}}
+@media(max-width:370px){.app-header{align-items:flex-start;gap:6px}.link-state{margin-top:4px}}
+#tc-settings-preview{--ice:#81f7ff;--mint:#b1ffad;--text:#f4faff;--muted:#a4c2ce;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
+#tc-settings-preview .stage{display:grid;place-items:center;padding:clamp(18px,3.2vw,40px) 12px;background:radial-gradient(ellipse at 50% 42%,#344854 0,transparent 67%),radial-gradient(#64788833 .8px,transparent .9px) 0 0/12px 12px,#18222b}
+#tc-settings-preview .device{touch-action:none;position:relative;box-sizing:border-box;width:min(100%,calc(var(--display-size,360px) + 36px));aspect-ratio:1;border-radius:50%;padding:min(4%,18px);background:linear-gradient(132deg,#e5eaec 0%,#788590 13%,transparent 24% 73%,#374752 83%,#bac8d0 98%),repeating-conic-gradient(from var(--encoder-angle,1deg),#141e26 0 1deg,#4a5860 1.15deg 1.65deg,#1c2831 1.8deg 3.1deg);box-shadow:inset 0 0 0 1px #9daab4,inset 0 0 0 4px #ffffff19,0 6px 0 #080f14,0 16px 22px #0007}
+#tc-settings-preview .screen{position:relative;container-type:inline-size;height:100%;border-radius:50%;overflow:hidden;background:#050e18;color:var(--text);font:500 16px/1.1 system-ui,sans-serif;text-align:center;isolation:isolate;box-shadow:0 0 0 3px #050c11,0 0 0 4px #40505b}
+#tc-settings-preview .screen{touch-action:none;user-select:none;-webkit-user-select:none}
+#tc-settings-preview .screen button.touch-down{box-shadow:inset 0 0 0 2px var(--ice)}
+#tc-settings-preview .screen *{box-sizing:border-box}
+#tc-settings-preview .instrument{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+#tc-settings-preview .eyebrow,#tc-settings-preview .screen h2,#tc-settings-preview .sub,#tc-settings-preview .work,#tc-settings-preview .commands{position:absolute;left:50%;transform:translateX(-50%);margin:0}
+#tc-settings-preview .eyebrow{top:18.5%;width:70%;font:650 3.7cqw/1.2 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+#tc-settings-preview .screen h2{top:26%;width:70%;font:650 5cqw/1.1 var(--mono);color:var(--ice);letter-spacing:.1em;text-transform:uppercase}
+#tc-settings-preview .sub{top:32%;font:650 16cqw/1.05 system-ui;letter-spacing:-.07em;font-variant-numeric:tabular-nums;color:white}
+#tc-settings-preview .work{top:56%;width:71%;display:grid}
+#tc-settings-preview .screen button{font-family:inherit;cursor:pointer;color:inherit;border:0;background:none}
+#tc-settings-preview .screen button:focus-visible{outline:2px solid white;outline-offset:-2px}
+/* At 360 px even the bottom corners of this row stay inside the rotary zone's 130 px inner radius. */
+#tc-settings-preview .screen[data-page=home] .work{top:55%;width:54%;height:16%;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);border:1px solid var(--line);border-radius:3.5cqw;background:var(--panel);overflow:hidden}
+#tc-settings-preview .field{min-width:0;display:grid;align-content:center;gap:1cqw;padding:0 1cqw;border-radius:0}
+#tc-settings-preview .field+.field{border-left:1px solid var(--line)}
+#tc-settings-preview .field span{font:600 3.2cqw/1 var(--mono);letter-spacing:.04em;text-transform:uppercase;color:var(--ice)}
+#tc-settings-preview .field b{font:620 4.55cqw/1.08 system-ui}
+#tc-settings-preview .field.focus{background:var(--selected);box-shadow:inset 0 -3px var(--ice)}
+#tc-settings-preview .commands{top:76.2%;width:62%;height:13%;display:flex;justify-content:center;align-items:stretch;gap:1.8cqw}
+#tc-settings-preview .commands button{border-radius:100px;font:650 4.15cqw/1 system-ui;padding:0 3.5cqw}
+#tc-settings-preview .commands .action{background:var(--panel);color:var(--ice);border:1px solid var(--line)}
+#tc-settings-preview .commands .action.focus{background:var(--focus);color:#071c22;border-color:var(--ice)}
+#tc-settings-preview .commands .cancel{color:#cedce4}
+#tc-settings-preview .commands .action:disabled{background:#14212a;color:#83919d;border-color:#52616c}
+#tc-settings-preview .screen[data-page=model] .eyebrow,#tc-settings-preview .screen[data-page=effort] .eyebrow{top:14.5%}
+#tc-settings-preview .screen[data-page=model] h2,#tc-settings-preview .screen[data-page=effort] h2{top:20.5%;font-size:4.3cqw}
+#tc-settings-preview .screen[data-page=model] .sub,#tc-settings-preview .screen[data-page=effort] .sub{top:26%;width:70%;font:550 3.8cqw/1.2 var(--mono);letter-spacing:0;color:var(--muted)}
+#tc-settings-preview .screen[data-page=model] .work{top:33%;width:93%;height:37%;grid-template-columns:1fr 2.3fr 1fr;align-items:stretch;gap:1cqw}
+#tc-settings-preview .screen[data-page=model] .candidate,#tc-settings-preview .peek{display:grid;align-content:end;justify-items:center;padding:0 0 2cqw}
+#tc-settings-preview .screen[data-page=model] .candidate{font:680 5.5cqw/1.1 system-ui}
+#tc-settings-preview .peek{font:550 3.8cqw/1.1 var(--mono);color:var(--muted)!important}
+#tc-settings-preview .peek:disabled{visibility:hidden}
+#tc-settings-preview .screen[data-page=effort] .work{top:37%;width:66%;height:36%;align-content:center;gap:1.5cqw}
+#tc-settings-preview .candidate{font:670 12.3cqw/1.0 system-ui;letter-spacing:-.055em}
+#tc-settings-preview .neighbour{font:550 3.9cqw/1.18 var(--mono);color:var(--muted)}
+#tc-settings-preview .screen[data-page=effort] .neighbour:last-child{color:var(--mint)}
+#tc-settings-preview .screen[data-page=details] .sub{top:35%;width:72%;font:620 6cqw/1.15 system-ui;letter-spacing:0}
+#tc-settings-preview .screen[data-page=details] .candidate{font-size:5.8cqw}
+#tc-settings-preview .inputs{display:flex;justify-content:center;flex-wrap:wrap;gap:7px}
+@media(prefers-reduced-motion:reduce){#tc-settings-preview *{scroll-behavior:auto}}
+
+#tc-settings-preview .eyebrow{font:650 3.7cqw/1.2 var(--mono);background:transparent;color:var(--muted);border-radius:4px;padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tc-settings-preview .eyebrow:enabled:hover{color:var(--ice)}
+#tc-settings-preview .eyebrow:disabled{pointer-events:none}
+#tc-settings-preview .attention{box-shadow:inset 0 0 0 1px #9daab4,inset 0 0 0 4px #ffffff19,0 6px 0 #69401a,0 12px 24px #ffc56240}
+#tc-settings-preview .screen[data-attention=true][data-page=home] h2,#tc-settings-preview .screen[data-attention=true][data-page=home] .sub{color:#ffc583}
+#tc-settings-preview .field:disabled{opacity:.57;cursor:default}
+#tc-settings-preview .screen[data-page=sleep]>:not(canvas){visibility:hidden}
+#tc-settings-preview .screen[data-page=sleep]{cursor:pointer}
+#tc-settings-preview .screen:where(:not([data-page=home],[data-page=model],[data-page=effort])) h2{top:26%;font-size:5cqw}
+#tc-settings-preview .screen:where(:not([data-page=home],[data-page=model],[data-page=effort])) .sub{top:37%;width:65%;font:600 3.6cqw/1.2 var(--mono);letter-spacing:0;color:var(--muted)}
+#tc-settings-preview .screen:where(:not([data-page=home],[data-page=model],[data-page=effort])) .work{top:43%;width:67%;height:30%;align-content:center;gap:1cqw}
+#tc-settings-preview .reading-title{font:650 7cqw/1.12 system-ui;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#tc-settings-preview .reading-copy{font:550 5cqw/1.3 system-ui;overflow-wrap:anywhere}
+#tc-settings-preview .screen button.choice{font:600 4.3cqw/1.1 system-ui;min-height:9cqw;border-radius:6px;border:1px solid var(--line);background:var(--panel)}
+#tc-settings-preview .screen button.choice.focus{color:#091c22;background:var(--focus)}
+#tc-settings-preview .screen[data-page=effort] .candidate{font-size:clamp(20px,10cqw,48px)}
+#tc-settings-preview .guides button:enabled{outline:1px dashed #f2fcff9c;outline-offset:-2px}
+
+#tc-settings-preview .screen[data-page=home] .eyebrow{top:15.8%;width:52%;letter-spacing:.015em;text-transform:none}
+#tc-settings-preview .screen[data-page=model] .eyebrow{top:12%;width:47%}
+#tc-settings-preview .screen[data-page=model] h2{top:18%;color:var(--model-accent)}
+#tc-settings-preview .screen[data-page=model] .sub{top:24%}
+#tc-settings-preview .screen[data-page=model] .work{height:38%;width:89%;grid-template-columns:1fr 2.25fr 1fr}
+#tc-settings-preview .screen[data-page=model] .candidate{align-content:end;gap:.5cqw;font:650 7.3cqw/1 system-ui;padding-bottom:1.8cqw}
+#tc-settings-preview .candidate small{font:580 3.6cqw/1.15 var(--mono);color:var(--muted);letter-spacing:.02em}
+#tc-settings-preview .screen[data-page=model] .peek{align-self:end;height:83%;white-space:pre-line;align-content:end;font-size:3.6cqw;padding-bottom:3cqw}
+#tc-settings-preview .screen[data-page=effort] .eyebrow{top:19%}
+#tc-settings-preview .screen[data-page=effort] h2{top:25%}
+#tc-settings-preview .screen[data-page=effort] .sub{top:31%}
+#tc-settings-preview .screen[data-page=effort] .work{top:39%;height:29%;gap:1.8cqw}
+#tc-settings-preview .screen[data-page=effort] .candidate{font-size:10cqw}
+#tc-settings-preview .screen[data-page=effort] .neighbour:last-child{max-width:82%;justify-self:center}
+#tc-settings-preview .screen[data-page=choices] button.choice{min-height:12cqw;border-radius:3cqw;padding:1cqw 2cqw;line-height:1.15}
+#tc-settings-preview .screen[data-page=choices] .cancel.focus{border:1px solid var(--line);color:var(--ice);background:var(--panel)}
+#tc-settings-preview .screen:is([data-page=details],[data-page=review]) .eyebrow{top:14%;width:50%}
+#tc-settings-preview .screen:is([data-page=details],[data-page=review]) h2{top:21%;font-size:4.5cqw}
+#tc-settings-preview .screen:is([data-page=details],[data-page=review]) .sub{top:30%}
+#tc-settings-preview .screen:is([data-page=details],[data-page=review]) .work{top:36%;height:37%;width:70%}
+#tc-settings-preview .reading-copy{font:500 5.15cqw/1.22 system-ui;text-wrap:pretty}
+#tc-settings-preview .readout{display:contents}
+/* All three readings share a flow so font metrics and zoom cannot push one into another. */
+#tc-settings-preview .screen[data-page=home] .readout{display:flex;position:absolute;inset:21% 8% 46%;flex-direction:column;align-items:center;justify-content:center;gap:.8cqw}
+#tc-settings-preview .screen[data-page=home] .readout>*{position:static;transform:none;width:auto;margin:0}
+#tc-settings-preview .screen[data-page=home] .readout h2{font:650 3.7cqw/1.35 var(--mono);letter-spacing:.05em}
+#tc-settings-preview .screen[data-page=home] .readout .sub{font:570 15.5cqw/1.15 system-ui;letter-spacing:-.055em}
+#tc-settings-preview .context-caption{color:var(--muted);font:550 3.9cqw/1.35 var(--mono);font-variant-numeric:tabular-nums}
+#tc-settings-preview .screen[data-page=home][data-notice=true] .readout{gap:1.3cqw}
+#tc-settings-preview .screen[data-page=home][data-notice=true] .readout h2{font:650 7.2cqw/1.2 system-ui;letter-spacing:-.035em;text-transform:none}
+#tc-settings-preview .screen[data-page=home][data-notice=true] .readout .sub{order:-1;width:8cqw;height:8cqw;border:1px solid currentColor;border-radius:50%;font:600 6cqw/7.5cqw system-ui;letter-spacing:0}
+</style>
+</head>
+<body>
+<header class="app-header">
+  <div><div class="brand">TOKEN CAFÉ</div><h1>Session dial simulator</h1></div>
+  <span id="link-state" class="link-state">● Mac connected</span>
+</header>
+<main class="simulator">
+  <section id="tc-settings-preview" aria-label="CrowPanel device">
+    <div class="plate"><b>CrowPanel 1.46″</b><span>360 × 360 IPS</span></div>
+    <div class="stage">
+      <div class="device" aria-label="Drag the metal bezel to turn the encoder">
+        <div class="screen" aria-label="Simulated 360 × 360 touchscreen">
+          <canvas class="instrument" width="360" height="360" aria-hidden="true"></canvas>
+          <button type="button" class="eyebrow"></button>
+          <div class="readout"><h2></h2><div class="sub"></div><div class="context-caption" hidden></div></div>
+          <div class="work"></div>
+          <div class="commands">
+            <button type="button" class="cancel" hidden>Cancel</button>
+            <button type="button" class="action"></button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="deck">
+    <div class="inputs" aria-label="Encoder controls">
+      <button type="button" data-key="left" aria-label="Turn counterclockwise" title="Turn counterclockwise (←)">⟲</button>
+      <button type="button" data-key="press" title="Press (Enter)">Press</button>
+      <button type="button" data-key="right" aria-label="Turn clockwise" title="Turn clockwise (→)">⟳</button>
+      <button type="button" data-key="hold" title="Hold (H)">Hold</button>
+    </div>
+    <p class="hint" id="input-hint" aria-live="polite"></p>
+    </div>
+    <section class="activity">
+      <h2>Host activity</h2>
+      <ul id="activity" aria-live="polite"></ul>
+    </section>
+  </section>
+  <aside class="controls" aria-label="Simulator controls">
+    <section>
+      <h2>Session scenario</h2>
+      <label>Preset<select id="scenario">
+        <optgroup label="Codex">
+          <option value="working" data-status="working">Codex · Working session</option>
+          <option value="idle" data-status="idle">Codex · Idle session</option>
+          <option value="unread" data-status="unread">Codex · New output</option>
+          <option value="codex-approval" data-status="approval">Codex · Permission request</option>
+          <option value="question" data-status="question">Codex · Multiple-choice question</option>
+          <option value="readonly" data-status="readonly">Codex · Read-only session</option>
+          <option value="disconnected" data-status="disconnected">Codex · Session disconnected</option>
+        </optgroup>
+        <optgroup label="Claude">
+          <option value="claude-working" data-status="working">Claude · Working session</option>
+          <option value="claude-idle" data-status="idle">Claude · Idle session</option>
+          <option value="claude-unread" data-status="unread">Claude · New output</option>
+          <option value="approval" data-status="approval">Claude · Permission request</option>
+          <option value="claude-question" data-status="question">Claude · Multiple-choice question</option>
+          <option value="claude-disconnected" data-status="disconnected">Claude · Session disconnected</option>
+        </optgroup>
+      </select></label>
+      <label>Pinned session title<input id="session-title" maxlength="100" autocomplete="off"></label>
+      <label>Context used <output id="context-value"></output><input id="context-used" type="range" min="0" max="100" step="1"></label>
+      <label><input id="context-reported" type="checkbox"> Report context usage</label>
+      <label>Next response<select id="response">
+        <option value="accepted">Accepted</option><option value="rejected">Rejected</option>
+        <option value="lost">Acknowledgment lost</option>
+      </select></label>
+      <label>Host delay <output id="delay-value"></output><input id="delay" type="range" min="0" max="3000" step="100" value="700"></label>
+      <div class="button-row">
+        <button type="button" id="link-toggle">Disconnect Mac</button>
+        <button type="button" id="sleep">Sleep display</button>
+        <button type="button" id="next-turn">Start next turn</button>
+      </div>
+      <div class="button-row" id="request-events" hidden>
+        <button type="button" id="replace">Replace request</button>
+        <button type="button" id="resolve">Resolve on Mac</button>
+      </div>
+    </section>
+    <details open>
+      <summary>Design controls</summary>
+      <label>Display size <output id="size-value"></output><input id="size" type="range" min="180" max="520" step="10" value="360"></label>
+      <label>Display brightness <output id="brightness-value"></output><input id="brightness" type="range" min="25" max="100" value="100"></label>
+      <label>Glass rotation per step <output id="step-value"></output><input id="step" type="range" min="15" max="60" step="5" value="30"></label>
+      <div class="button-row">
+        <label class="toggle"><input type="checkbox" id="zones"> Show touch zones</label>
+        <label class="toggle"><input type="checkbox" id="motion" checked> Animate carousel</label>
+      </div>
+      <button type="button" id="reset">Reset simulator</button>
+    </details>
+  </aside>
+</main>
+<script>
+(() => {
+  const root = document.getElementById('tc-settings-preview');
+  const get = selector => root.querySelector(selector);
+  // Catalog entries and session states are simulator fixtures.
+  const models = [
+    {name:'GPT-6.2 Sol', levels:['Low','Medium','High']},
+    {name:'GPT-6.2 Astra', levels:['High','Max']},
+    {name:'GPT-6.1 Sol', levels:['Low','Medium','High']},
+    {name:'Sonnet', levels:['Low','Medium','High']},
+    {name:'Opus', levels:['Medium','High','Max']},
+    {name:'Haiku', levels:[]},
+  ];
+  const fixtures = [
+    {id:'codex:parser', provider:'Codex', title:'Parser review', branch:'parser', model:0, effort:'Medium', status:'working', age:180, windowTokens:200000, usedTokens:126000, reportsContext:true, editable:true,
+      task:['Review the parser changes and confirm which invalid input cases need coverage.', 'Check nested escapes and report where error locations differ from the old parser.', 'Summarize the results for the next code review.']},
+    {id:'claude:board', provider:'Claude', title:'CrowPanel driver', branch:'board-io', model:3, effort:'High', status:'idle', age:42, windowTokens:160000, usedTokens:38400, reportsContext:true, editable:true,
+      task:['Compare the panel initialization sequence with the vendor example.', 'Record the touch controller revision and measured encoder direction.']},
+    {id:'codex:desktop', provider:'Codex', title:'Parser review', branch:'desktop', model:2, effort:'Low', status:'unread', age:12, windowTokens:128000, usedTokens:0, reportsContext:false, editable:false,
+      task:['Review the latest output from the desktop session.']},
+  ];
+  const states = {working:'Working',idle:'Idle',unread:'New output',approval:'Needs approval',question:'Question',disconnected:'Disconnected'};
+  const hints = {
+    home:'Trace the glass rim or turn the metal bezel to highlight an action. Tap the center or press to open it.',
+    picker:'Turn to browse sessions. Tap the center or Pin to select the one shown.',
+    model:'Trace the rim or swipe sideways. Tap the center lens to choose the model.',
+    effort:'Tap or trace the arc to preview a level. Tap Apply to send the pair.',
+    details:'Turn the rim or swipe up and down to read.',
+    review:'Turn or swipe to read the full request before continuing.',
+    choices:'Turn the rim or tap a choice. Confirm on the next screen.',
+    confirm:'Use Send to confirm. Turning the dial returns to the choices.',
+    sending:'Waiting for the simulated Mac.',
+    result:'Return to the pinned session.',
+    sleep:'Tap or turn once to wake the display.',
+  };
+  const getControl = id => document.getElementById(id);
+  let sessions, pinnedId, connected, sleeping, pending, requestSerial = 0;
+  let draft, page = 'home', focus = 0, index = 0, openedAt = 0;
+  let reviewId, decision, readThrough, result;
+  let slideFrame = 0;
+  const work = get('.work'), action = get('.action'), cancel = get('.cancel'), eyebrow = get('.eyebrow');
+  const face = get('.screen'), device = get('.device');
+  const canvas = get('.instrument'), ctx = canvas.getContext('2d');
+  const active = () => sessions.find(session => session.id === pinnedId);
+  const catalog = () => active().provider === 'Claude' ? [3,4,5] : [0,1,2];
+  const clock = seconds => [Math.floor(seconds / 60),seconds % 60].map(value => String(value).padStart(2,'0')).join(':');
+  const effortLabel = pair => pair.effort || 'Fixed';
+  const clamp = (value, max) => Math.min(Math.max(0,value),Math.max(0,max));
+
+  function log(message) {
+    const entry = document.createElement('li');
+    const time = document.createElement('time');
+    time.textContent = new Date().toLocaleTimeString([], {hour12:false});
+    entry.append(time,message);
+    const list = getControl('activity');
+    list.prepend(entry);
+    if (list.children.length > 30) list.lastElementChild.remove();
+  }
+
+  function reset() {
+    abortPending();
+    cancelGesture();
+    encoderAngle = 0;
+    device.style.removeProperty('--encoder-angle');
+    sessions = fixtures.map(session => ({...session, request:null, changedAt:Date.now()-session.age*1000,
+      running:{model:session.model,effort:session.effort}}));
+    pinnedId = sessions[0].id;
+    connected = true;
+    sleeping = false;
+    for (const [id,value] of Object.entries({response:'accepted',delay:700,size:360,brightness:100,step:30})) getControl(id).value=value;
+    getControl('zones').checked = false;
+    getControl('motion').checked = true;
+    getControl('activity').replaceChildren();
+    updateDesign();
+    home();
+    log('Simulator ready');
+  }
+
+  function requestFor(kind, replacement = false) {
+    const claude = active().provider === 'Claude';
+    const question = claude
+      ? ['Which input should the next driver test exercise?', 'The encoder test checks direction changes. The touch test checks release near the edge.']
+      : ['The review found a behavior change. Which scope should this pass cover?', 'The wider pass includes examples and migration notes. The smaller pass only covers the confirmed regression.'];
+    const permission = claude
+      ? [replacement ? 'Run both input checks for the CrowPanel driver?' : 'Run the encoder check for the CrowPanel driver?',
+         replacement ? 'pytest tests/encoder tests/touch' : 'pytest tests/encoder', 'Working directory  /workspace/crowpanel-driver']
+      : [replacement ? 'Run the updated test target for this repository?' : 'Run the local parser tests for this repository?',
+         replacement ? 'cargo test --release --lib' : 'cargo test --lib', 'Working directory  /workspace/token-cafe'];
+    const replies = claude ? ['Encoder direction','Touch release'] : ['Confirmed regression','Include migration notes'];
+    return {id:++requestSerial, kind, pages:kind === 'question' ? question : permission,
+      options:kind === 'question' ? replies : ['Approve once','Deny']};
+  }
+
+  function setScenario(option) {
+    abortPending();
+    cancelGesture();
+    const status = option.dataset.status;
+    const session = sessions.find(item =>
+      item.provider === option.parentElement.label && item.editable === (status !== 'readonly'));
+    pinnedId = session.id;
+    session.status = status === 'readonly' ? 'idle' : status;
+    session.request = ['approval','question'].includes(status) ? requestFor(status) : null;
+    session.changedAt = Date.now()-(status === 'working' ? 180000 : 0);
+    sleeping = false;
+    home();
+    log('Scenario set to '+getControl('scenario').selectedOptions[0].textContent);
+  }
+
+  function show(next, position = 0) {
+    page = next;
+    index = position;
+    openedAt = performance.now();
+    draw();
+  }
+
+  function home() {
+    draft = null;
+    reviewId = null;
+    decision = null;
+    focus = 0;
+    show('home');
+  }
+
+  function back() {
+    if (wake()) return;
+    if (page === 'sending') return;
+    if (page === 'confirm') { show('choices'); return; }
+    if (page === 'choices') { show('review', active().request.pages.length-1); return; }
+    home();
+  }
+
+  function wake() {
+    if (!sleeping) return false;
+    sleeping = false;
+    draw();
+    log('Display woke');
+    return true;
+  }
+
+  function menu() {
+    const session = active();
+    if (!connected) return [{label:'Reconnect',run:toggleLink}, {label:'Sessions',run:openPicker}];
+    const details = {label:'Details',run:()=>show('details')};
+    const open = {label:'Open on Mac',run:()=>desktopOpen()};
+    const choose = {label:'Change session',run:openPicker};
+    if (session.status === 'disconnected') return [choose,details];
+    const primary = session.request ? {label:session.request.kind === 'question' ? 'Review question' : 'Review request',run:openReview} :
+      session.status === 'unread' ? open : details;
+    const settings = session.editable ? [ {label:'Model',run:()=>start('model')},{label:'Effort',run:()=>start('effort')} ] : [];
+    return [primary,...settings,...(primary===open?[details]:[open]),choose];
+  }
+
+  function desktopOpen() {
+    if (active().status === 'unread') active().status = 'idle';
+    log('Open on Mac · '+active().title);
+    report('Open requested','The simulated Mac received the session target.');
+  }
+
+  function openPicker() {
+    show('picker',sessions.findIndex(session => session.id === pinnedId));
+  }
+
+  function openReview() {
+    reviewId = active().request.id;
+    readThrough = 0;
+    show('review');
+  }
+
+  function start(editor) {
+    const session = active();
+    draft = {model:session.model, effort:session.effort};
+    show(editor, editor === 'model' ? catalog().indexOf(draft.model) : models[draft.model].levels.indexOf(draft.effort));
+  }
+
+  function report(title, message) {
+    result = {title,message};
+    show('result');
+  }
+
+  function abortPending() {
+    if (!pending) return false;
+    clearTimeout(pending.timer);
+    pending = null;
+    return true;
+  }
+
+  function send(kind) {
+    const session = active();
+    const request = session.request;
+    if (!connected || pending || (kind === 'answer' && (!request || request.id !== reviewId))) return;
+    const payload = kind === 'settings' ? {model:draft.model,effort:models[draft.model].levels[index]} : {decision};
+    const outcome = getControl('response').value;
+    const description = kind === 'settings' ? models[payload.model].name+' · '+effortLabel(payload) : payload.decision;
+    log('Sending '+description+' to '+session.title);
+    show('sending');
+    pending = {kind, timer:setTimeout(()=>{
+      pending = null;
+      if (outcome === 'lost') {
+        log('Acknowledgment lost · '+description);
+        report('Check on Mac','The outcome is unknown. Refresh the session on the Mac.');
+        return;
+      }
+      if (outcome === 'rejected') {
+        log('Host rejected '+description);
+        report('Request rejected','The simulated Mac declined this change.');
+        return;
+      }
+      if (kind === 'settings') {
+        Object.assign(session,payload);
+        log('Settings confirmed · '+description);
+        report('Settings applied',description+' · Next turn');
+      } else if (session.request?.id === request.id) {
+        closeRequest(session);
+        log('Delivered · '+description);
+        report('Delivered to adapter',description);
+      }
+    }, Number(getControl('delay').value))};
+  }
+
+  function closeRequest(session) {
+    session.request = null;
+    session.status = 'idle';
+    session.changedAt = Date.now();
+  }
+
+  function changeRequest(replace) {
+    const session = active();
+    if (!session.request) return;
+    cancelGesture();
+    const wasSending = pending?.kind === 'answer' && abortPending();
+    if (replace) session.request = requestFor(session.request.kind,true);
+    else closeRequest(session);
+    log(replace ? 'Mac replaced the request' : 'Request resolved on Mac');
+    if (wasSending || ['review','choices','confirm'].includes(page)) {
+      report(replace ? 'Request replaced' : 'Request closed','Return to the session for the latest state.');
+    } else draw();
+  }
+
+  function toggleLink() {
+    cancelGesture();
+    connected = !connected;
+    const wasSending = abortPending();
+    log(connected ? 'Mac reconnected' : 'Mac disconnected');
+    if (wasSending) report('Check on Mac','Connection lost while sending.');
+    else home();
+  }
+  const rad = degrees => degrees*Math.PI/180;
+  const colors=['#51e7ff','#b397ff','#72f3b6','#ffbd9c','#ffa5be','#f1cfb5'];
+  const palettes = {
+    Codex: {
+      accent:'#81f7ff', focus:'#94f5ed', panel:'#182f3b', selected:'#2b5b66', line:'#42707e',
+      muted:'#acc8d3', track:'#324853', index:'#537786', face:'#0e2934', shade:'#081923', edge:'#020810',
+      lens:['#2e668d','#123b59','#071c31'], spectrum:['#b6f891','#36efe0','#39bbff','#718af9','#b6f891'],
+    },
+    Claude: {
+      accent:'#ffc0a6', focus:'#ffc2aa', panel:'#39262d', selected:'#67404a', line:'#80565d',
+      muted:'#dbc2bd', track:'#50383f', index:'#a06e71', face:'#432930', shade:'#251920', edge:'#100d12',
+      lens:['#88545e','#59353f','#2c1923'], spectrum:['#ef8d72','#ffaa91','#f6a4b0','#cf79a5','#ef8d72'],
+    },
+  };
+  function arc(x,y,r,start,end,color,width,blur=0){
+    ctx.beginPath();ctx.arc(x,y,r,rad(start-90),rad(end-90));
+    ctx.strokeStyle=color;ctx.lineWidth=width;ctx.shadowBlur=blur;ctx.shadowColor=color;
+    ctx.stroke();ctx.shadowBlur=0;
+  }
+  function tick(angle,inner,outer,color,width){
+    const theta=rad(angle-90);
+    ctx.beginPath();ctx.moveTo(180+inner*Math.cos(theta),180+inner*Math.sin(theta));
+    ctx.lineTo(180+outer*Math.cos(theta),180+outer*Math.sin(theta));
+    ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
+  }
+  function orbitIcon(x,y,size,id){
+    ctx.save();ctx.translate(x,y);ctx.scale(size,size);ctx.strokeStyle=colors[id];
+    ctx.lineWidth=1.4;ctx.shadowColor=colors[id];ctx.shadowBlur=5;
+    if(id===1){
+      // Astra: two nested four-point stars.
+      for(const radius of [23,13]){
+        ctx.beginPath();
+        for(let j=0;j<8;j++){
+          const a=rad(j*45-90+(radius===13?45:0)),r=j%2?radius*.34:radius;
+          if(j)ctx.lineTo(r*Math.cos(a),r*Math.sin(a));else ctx.moveTo(r*Math.cos(a),r*Math.sin(a));
+        }
+        ctx.closePath();ctx.stroke();
+      }
+    }else if(id===0){
+      ctx.beginPath();ctx.arc(0,0,11,0,Math.PI*2);ctx.stroke();
+      for(let j=0;j<12;j++){
+        const a=rad(j*30);ctx.beginPath();ctx.moveTo(15*Math.cos(a),15*Math.sin(a));ctx.lineTo(21*Math.cos(a),21*Math.sin(a));ctx.stroke();
+      }
+    }else if(id===3){
+      // A three-loop rosette for Sonnet.
+      for(let i=0;i<3;i++){
+        ctx.beginPath();ctx.ellipse(0,0,20,7,rad(60*i),0,Math.PI*2);ctx.stroke();
+      }
+    }else if(id===4){
+      // Opus uses concentric hexagons.
+      for(const radius of [21,12]){
+        ctx.beginPath();
+        for(let i=0;i<6;i++){
+          const a=rad(i*60-90), x=radius*Math.cos(a), y=radius*Math.sin(a);
+          if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);
+        }
+        ctx.closePath();ctx.stroke();
+      }
+    }else if(id===5){
+      for(const y of [-11,0,11]){
+        ctx.beginPath();ctx.moveTo(-17,y+5);ctx.quadraticCurveTo(0,y-12,17,y+2);ctx.stroke();
+      }
+    }else{
+      ctx.beginPath();ctx.arc(0,0,14,0,Math.PI*2);ctx.stroke();
+      ctx.beginPath();ctx.ellipse(0,0,23,6,-.5,0,Math.PI*2);ctx.stroke();
+    }
+    ctx.restore();
+  }
+  // Coordinates are relative to the glass center. Home's shortcut follows the context readout.
+  const centerTargets = {home:{y:-42,radius:54}, model:{y:0,radius:65}, picker:{y:0,radius:65}};
+  function onCenterTarget(point) {
+    const target = centerTargets[page];
+    return Boolean(target && Math.hypot(point.x,point.y-target.y) <= target.radius);
+  }
+
+  function paint(offset=0){
+    const palette = palettes[face.dataset.provider] || palettes.Codex;
+    const scale=Math.min(window.devicePixelRatio||1,2);
+    const pixels=Math.round(360*scale);
+    if(canvas.width!==pixels){canvas.width=pixels;canvas.height=pixels;}
+    ctx.setTransform(scale,0,0,scale,0,0);ctx.clearRect(0,0,360,360);ctx.lineCap='round';
+    const bg=ctx.createRadialGradient(175,145,12,180,180,176);
+    bg.addColorStop(0,page==='model'?palette.lens[1]:palette.face);bg.addColorStop(.72,palette.shade);bg.addColorStop(1,palette.edge);
+    ctx.fillStyle=bg;ctx.fillRect(0,0,360,360);
+    const spectrum=ctx.createConicGradient(rad(140),180,180);
+    palette.spectrum.forEach((color,i)=>spectrum.addColorStop(i/4,color));
+    arc(180,180,176,0,360,palette.track,1);
+    if (sleeping) {
+      ctx.fillStyle='#04080c';
+      ctx.fillRect(0,0,360,360);
+      return;
+    }
+    if (page!=='model' && page!=='effort') {
+      const monitor = page === 'home';
+      const alert = connected && active().request;
+      const online = connected && active().status !== 'disconnected';
+      // Keep the bottom chord clear for the action. Quiet the bezel while reading.
+      const color = online ? alert ? '#ffb85f' : spectrum : '#71818e';
+      const usage = monitor && online && !alert ? contextFraction(active()) : null;
+      const metered = monitor && online && !alert;
+      const litTicks = Math.round((usage ?? 0)*53);
+      for(let i=0;i<=52;i++){
+        const a=-147+i*294/52;
+        const major=i%4===2;
+        tick(a,monitor ? major?148:155 : major?158:162,168,
+          metered && i>=litTicks ? palette.track : monitor ? color : major?palette.index:palette.track,major?3.3:2);
+      }
+      arc(180,180,143,-131,131,monitor?palette.line:palette.track,1);
+      if (!metered) arc(180,180,174,-12,12,online ? alert?'#ffbe72':palette.focus : '#82919d',2.5);
+    } else if(page==='model'){
+      arc(180,180,166,-126,126,palette.track,4);
+      const ids=catalog();
+      for(let i=0;i<ids.length;i++){
+        const a=-90+180*i/(ids.length-1);
+        arc(180,180,166,a-14,a+14,i===index?colors[ids[index]]:palette.line,4,i===index?7:0);
+      }
+      const lens=ctx.createLinearGradient(0,106,0,255);
+      lens.addColorStop(0,palette.lens[0]);lens.addColorStop(.38,palette.lens[1]);lens.addColorStop(1,palette.lens[2]);
+      ctx.beginPath();ctx.roundRect(107,108,146,153,34);ctx.fillStyle=lens;ctx.fill();ctx.strokeStyle=colors[ids[index]];ctx.lineWidth=1.6;ctx.stroke();
+      for(let i=0;i<ids.length;i++){
+        const position=i-index-offset;
+        if(Math.abs(position)>1.4)continue;
+        orbitIcon(180+position*125,158,1.55-.80*Math.min(1,Math.abs(position)),ids[i]);
+      }
+      for(let i=0;i<ids.length;i++)arc(180+(i-(ids.length-1)/2)*10,268,1.6,0,360,i===index?palette.accent:palette.line,2);
+    } else {
+      const levels=models[draft.model].levels;
+      if (!levels.length) {
+        arc(180,180,163,-126,126,palette.track,2);
+        return;
+      }
+      const angle=i=>-126+(levels.length===1?126:i*252/(levels.length-1));
+      const end=index<0?-126:angle(index);
+      arc(180,180,164,-126,126,palette.track,11);
+      if(index>=0)arc(180,180,164,-126,end+.01,spectrum,10);
+      for(let i=0;i<=56;i++)tick(-126+i*4.5,145,151,i*4.5-126<=end?palette.accent:palette.line,2);
+      arc(180,180,133,-126,126,palette.line,1);
+      levels.forEach((_,i)=>tick(angle(i),142,154,i===index?'#ffffff':palette.muted,3));
+      if(index>=0)tick(end,146,172,'#fff4b0',4);
+      ctx.font='600 13px ui-monospace, monospace';
+      ctx.textAlign='center';
+      ctx.textBaseline='middle';
+      levels.forEach((level,i)=>{
+        const a=rad(angle(i)-90);
+        ctx.textAlign = i===0 ? 'left' : i===levels.length-1 ? 'right' : 'center';
+        ctx.fillStyle=i===index?'#fff1b6':palette.muted;
+        ctx.fillText(level.toUpperCase(),180+128*Math.cos(a),180+128*Math.sin(a));
+      });
+      if(active().model===draft.model){
+        const applied=levels.indexOf(active().effort);
+        if(applied>=0){const a=rad(angle(applied)-90);arc(180+140*Math.cos(a),180+140*Math.sin(a),3,0,360,'#adffb5',3,5);}
+      }
+    }
+    if (getControl('zones').checked) {
+      if (page === 'effort' && models[draft.model].levels.length) {
+        arc(180,180,152,-126,126,'#4c7bff50',56);
+      } else if (menuFaces.includes(page)) {
+        arc(180,180,155,0,360,'#34dfcd40',50);
+      }
+      const target = centerTargets[page];
+      if (target) arc(180,180+target.y,target.radius,0,360,'#e9f9fb',1.5);
+    }
+  }
+  function line(text, className) {
+    const element = document.createElement('div');
+    element.className = className;
+    element.textContent = text;
+    work.append(element);
+  }
+
+  function field(name, value, target) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'field';
+    button.disabled = !menu().some(item => item.label === target);
+    button.classList.toggle('focus',menu()[focus]?.label === target);
+    const label = document.createElement('span'), readout = document.createElement('b');
+    label.textContent = name;
+    readout.textContent = value;
+    button.append(label,readout);
+    button.onclick = () => start(target.toLowerCase());
+    work.append(button);
+  }
+
+  const compactCount = new Intl.NumberFormat('en', {notation:'compact',maximumFractionDigits:1});
+  function contextFraction(session) {
+    return session.reportsContext ? Math.min(1,session.usedTokens/session.windowTokens) : null;
+  }
+
+  function detailsPages(session) {
+    const context = session.reportsContext
+      ? session.usedTokens.toLocaleString('en')+' of '+session.windowTokens.toLocaleString('en')+' context tokens used.'
+      : 'Context usage is unavailable for this session.';
+    const age = clock(Math.floor((Date.now()-session.changedAt)/1000));
+    return [context, ...session.task, 'This turn · '+models[session.running.model].name+' / '+effortLabel(session.running),
+      states[session.status]+' · '+age+' in this state'];
+  }
+
+  function draw() {
+    cancelAnimationFrame(slideFrame);
+    const session = active();
+    const previewSession = page === 'picker' ? sessions[index] : session;
+    const visiblePage = sleeping ? 'sleep' : page;
+    const editing = page === 'model' || page === 'effort';
+    const attention = Boolean(connected && session.request);
+    const fraction = contextFraction(session);
+    const percent = fraction === null ? '—' : Math.round(fraction*100)+'%';
+    const showGauge = connected && session.status !== 'disconnected' && !attention;
+    const caption = get('.context-caption');
+    caption.hidden = visiblePage !== 'home' || !connected || session.status === 'disconnected';
+    caption.textContent = showGauge
+      ? fraction === null ? 'Usage unavailable' : compactCount.format(session.usedTokens)+' / '+compactCount.format(session.windowTokens)+' tokens'
+      : fraction === null ? 'Context unavailable' : percent+' context used';
+    getControl('context-used').value = Math.round(session.usedTokens/session.windowTokens*100);
+    getControl('context-used').disabled = fraction === null;
+    getControl('context-value').textContent = fraction === null ? 'Unavailable' : percent;
+    getControl('context-reported').checked = session.reportsContext;
+    if (face.dataset.provider !== previewSession.provider) {
+      face.dataset.provider = previewSession.provider;
+      const palette = palettes[previewSession.provider];
+      face.style.setProperty('--ice',palette.accent);
+      for (const name of ['focus','panel','line','selected','muted']) face.style.setProperty('--'+name,palette[name]);
+    }
+    face.dataset.page = visiblePage;
+    face.dataset.attention = attention;
+    face.dataset.notice = !showGauge;
+    if (page === 'model') face.style.setProperty('--model-accent', colors[catalog()[index]]);
+    device.classList.toggle('attention',attention);
+    eyebrow.textContent = editing ? previewSession.title : previewSession.provider+' · '+previewSession.title;
+    eyebrow.disabled = page !== 'home' || sleeping;
+    const hasBack = ['picker','model','effort','review','choices','confirm'].includes(page);
+    cancel.hidden = !hasBack || sleeping;
+    cancel.classList.remove('focus');
+    cancel.textContent = editing ? 'Cancel' : 'Back';
+    const heading = get('h2'), sub = get('.sub');
+    sub.removeAttribute('aria-label');
+    sub.textContent = '';
+    work.replaceChildren();
+    action.disabled = false;
+    action.hidden = sleeping || page === 'sending';
+    action.classList.toggle('focus',page !== 'home' || !['Model','Effort'].includes(menu()[focus]?.label));
+    getControl('request-events').hidden = !session.request;
+    const presets = getControl('scenario');
+    const status = session.editable ? session.status : 'readonly';
+    presets.value = Array.from(presets.options).find(option =>
+      option.parentElement.label === session.provider && option.dataset.status === status).value;
+    if (document.activeElement !== getControl('session-title')) getControl('session-title').value = session.title;
+    getControl('link-state').textContent = connected ? '● Mac connected' : '○ Mac offline';
+    getControl('link-state').classList.toggle('offline',!connected);
+    getControl('link-toggle').textContent = connected ? 'Disconnect Mac' : 'Reconnect Mac';
+    getControl('next-turn').disabled = !connected || Boolean(session.request) || page === 'sending' || session.status === 'disconnected';
+    getControl('sleep').textContent = sleeping ? 'Wake display' : 'Sleep display';
+    getControl('input-hint').textContent = hints[visiblePage];
+
+    switch (visiblePage) {
+      case 'sleep':
+        heading.textContent = 'Display asleep';
+        break;
+      case 'home': {
+        const changed = session.running.model !== session.model || session.running.effort !== session.effort;
+        heading.textContent = connected ? states[session.status] : 'Mac offline';
+        sub.textContent = session.request ? (session.request.kind === 'question' ? '?' : '!') : session.status === 'unread' ? '•' : '–';
+        if (!connected || session.status === 'disconnected') sub.textContent = '×';
+        if (showGauge) {
+          heading.textContent = states[session.status]+' · Context used';
+          sub.textContent = percent;
+          sub.setAttribute('aria-label',fraction === null ? 'Context usage unavailable' : percent+' of context window used');
+        }
+        field(changed ? 'Next model' : 'Model',models[session.model].name,'Model');
+        field(changed ? 'Next effort' : 'Effort',effortLabel(session),'Effort');
+        const label = menu()[focus]?.label;
+        action.textContent = ['Model','Effort'].includes(label) ? menu()[0].label : label;
+        break;
+      }
+      case 'picker':
+        heading.textContent = 'Choose session';
+        sub.textContent = (index+1)+' of '+sessions.length;
+        line(previewSession.title,'reading-title');
+        line(previewSession.provider+' · '+previewSession.branch,'neighbour');
+        line(states[previewSession.status],'neighbour');
+        action.textContent = 'Pin';
+        break;
+      case 'model':
+        heading.textContent = 'Model';
+        sub.textContent = 'Model '+(index+1)+' of '+catalog().length;
+        for (const direction of [-1,0,1]) {
+          const model = models[catalog()[index+direction]];
+          if (!direction) {
+            const candidate = document.createElement('div');
+            candidate.className = 'candidate';
+            const parts = model.name.split(' ');
+            if (parts.length > 1) {
+              const family = document.createElement('small');
+              family.textContent = parts.shift()+' ';
+              candidate.append(family);
+            }
+            candidate.append(parts.join(' '));
+            work.append(candidate);
+            continue;
+          }
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'peek';
+          button.disabled = !model;
+          if (model) {
+            button.textContent = model.name.replace(/^GPT-([\d.]+) /,'$1\n');
+            button.setAttribute('aria-label','Preview '+model.name);
+            button.onclick = () => turn(direction);
+          }
+          work.append(button);
+        }
+        action.textContent = 'Continue';
+        break;
+      case 'effort': {
+        heading.textContent = 'Effort';
+        sub.textContent = models[draft.model].name;
+        const levels = models[draft.model].levels;
+        const sameModel = draft.model === session.model;
+        line(levels.length ? levels[index] || 'Choose effort' : 'Fixed by model','candidate');
+        getControl('input-hint').textContent = levels.length ? hints.effort : 'This model sets its own effort. Confirm the model with the action below.';
+        line(levels[index] ? 'Level '+(index+1)+' of '+levels.length : '','neighbour');
+        line('Applied · '+(sameModel ? '' : models[session.model].name+' / ')+effortLabel(session),'neighbour');
+        const unchanged = sameModel && levels[index] === session.effort;
+        action.textContent = unchanged ? 'Done' : levels.length ? 'Apply' : 'Apply model';
+        action.disabled = Boolean(levels.length && index < 0);
+        break;
+      }
+      case 'details':
+      case 'review': {
+        const review = page === 'review';
+        const pages = review ? session.request.pages : detailsPages(session);
+        heading.textContent = review ? (session.request.kind === 'question' ? 'Question' : 'Permission request') : 'Details';
+        sub.textContent = 'Page '+(index+1)+' of '+pages.length;
+        line(pages[index], 'reading-copy');
+        action.textContent = review && readThrough < pages.length-1 ? 'Next' : review ? 'Continue' : 'Back';
+        break;
+      }
+      case 'choices':
+        heading.textContent = 'Choose response';
+        sub.textContent = session.request.kind === 'question' ? 'Question' : 'Permission request';
+        session.request.options.forEach((option, i)=>{
+          const position = i+1;
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'choice'+(position === index ? ' focus' : '');
+          button.textContent = option;
+          button.onclick = () => chooseResponse(position);
+          work.append(button);
+        });
+        action.hidden = true;
+        cancel.classList.toggle('focus',index === 0);
+        break;
+      case 'confirm':
+        heading.textContent = 'Confirm response';
+        sub.textContent = 'Pending on this session';
+        line(decision,'reading-title');
+        action.textContent = 'Send';
+        break;
+      case 'sending':
+        heading.textContent = 'Sending';
+        line('Waiting for the Mac','reading-title');
+        break;
+      case 'result':
+        heading.textContent = result.title;
+        line(result.message,'reading-copy');
+        action.textContent = 'Done';
+        break;
+    }
+    paint();
+  }
+
+  function chooseResponse(position) {
+    if (!position) {back(); return;}
+    decision = active().request.options[position-1];
+    show('confirm');
+  }
+
+  function advanceRead(direction) {
+    const session = active();
+    const count = page === 'review' ? session.request.pages.length : detailsPages(session).length;
+    index = clamp(index+direction,count-1);
+    if (page === 'review') readThrough = Math.max(readThrough,index);
+  }
+
+  function turn(direction) {
+    if (wake()) return;
+    const previous = index;
+    switch (page) {
+      case 'home': focus = clamp(focus+direction,menu().length-1); break;
+      case 'picker': index = clamp(index+direction,sessions.length-1); break;
+      case 'model': index = clamp(index+direction,catalog().length-1); break;
+      case 'effort': if (models[draft.model].levels.length) index = clamp(index+direction,models[draft.model].levels.length-1); break;
+      case 'review':
+      case 'details': advanceRead(direction); break;
+      case 'choices': index = clamp(index+direction,active().request.options.length); break;
+      case 'confirm': show('choices'); return;
+      default: return;
+    }
+    draw();
+    if (page === 'model' && previous !== index && getControl('motion').checked && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const since = performance.now();
+      const target = index;
+      function frame(now) {
+        if (page !== 'model' || index !== target) return;
+        const t = Math.min(1,(now-since)/170);
+        paint((previous-target)*(1-t)**2);
+        if (t < 1) slideFrame = requestAnimationFrame(frame);
+      }
+      slideFrame = requestAnimationFrame(frame);
+    }
+  }
+
+  function press(direct = false, downAt = performance.now()) {
+    if (wake()) return;
+    const session = active();
+    switch (page) {
+      case 'home': {
+        const items = menu();
+        const selected = items[focus];
+        const item = direct && ['Model','Effort'].includes(selected?.label) ? items[0] : selected;
+        item?.run();
+        break;
+      }
+      case 'picker':
+        pinnedId = sessions[index].id;
+        home();
+        log('Pinned '+active().provider+' · '+active().title+' · '+active().branch);
+        break;
+      case 'model':
+        draft.model = catalog()[index];
+        show('effort',models[draft.model].levels.indexOf(draft.effort));
+        break;
+      case 'effort': {
+        const levels = models[draft.model].levels;
+        if (downAt-openedAt < 350 || (levels.length && index < 0)) return;
+        if (draft.model === session.model && levels[index] === session.effort) home();
+        else send('settings');
+        break;
+      }
+      case 'review':
+        if (readThrough >= session.request.pages.length-1) show('choices');
+        else turn(1);
+        break;
+      case 'choices': chooseResponse(index); break;
+      case 'confirm':
+        if (downAt-openedAt >= 500) send('answer');
+        break;
+      case 'details':
+      case 'result': home(); break;
+    }
+  }
+  const contacts = new Set();
+  const menuFaces = ['home','picker','model','details','review','choices','confirm'];
+  let gesture = null;
+
+  function pointOnFace(event) {
+    const box = face.getBoundingClientRect();
+    const x = (event.clientX-box.left)*360/box.width-180;
+    const y = (event.clientY-box.top)*360/box.height-180;
+    return {x,y,radius:Math.hypot(x,y),angle:Math.atan2(x,-y)*180/Math.PI};
+  }
+
+  function onScale(point) {
+    return point.radius >= 124 && point.radius <= 180 && Math.abs(point.angle) <= 126;
+  }
+
+  function previewAt(point) {
+    const levels = models[draft.model].levels;
+    const next = Math.round((point.angle+126)/252*(levels.length-1));
+    if (index !== next) {index = next; draw();}
+  }
+
+  function cancelGesture() {
+    if (!gesture) return;
+    const old = gesture;
+    gesture = null;
+    old.button?.classList.remove('touch-down');
+    if ((old.arc || old.rim) && old.page === page) {
+      index = old.index;
+      focus = old.focus;
+      readThrough = old.readThrough;
+      draw();
+    }
+  }
+
+  function trackRotation(g, point, step) {
+    g.travel += (point.angle-g.angle+540)%360-180;
+    g.angle = point.angle;
+    while (g.page === page && Math.abs(g.travel) >= step) {
+      const direction = Math.sign(g.travel);
+      g.travel -= direction*step;
+      if (g.bezel) encoderTurn(direction); else turn(direction);
+    }
+  }
+
+  device.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    contacts.add(event.pointerId);
+    device.setPointerCapture(event.pointerId);
+    if (contacts.size > 1) {cancelGesture(); return;}
+    if (wake()) return;
+    const point = pointOnFace(event);
+    const bezel = point.radius > 180;
+    const button = bezel ? null : document.elementFromPoint(event.clientX,event.clientY)?.closest('button');
+    const arc = page === 'effort' && !button && !bezel && onScale(point) && models[draft.model].levels.length > 0;
+    const rim = !button && !bezel && menuFaces.includes(page) && point.radius >= 130;
+    const center = !button && !bezel && onCenterTarget(point);
+    gesture = {id:event.pointerId,page,button,arc,rim,center,bezel,start:point,index,focus,readThrough,
+      angle:point.angle,travel:0,content:work.contains(document.elementFromPoint(event.clientX,event.clientY)),time:performance.now(),moved:false};
+    button?.classList.add('touch-down');
+    if (arc) previewAt(point);
+  });
+
+  function validPoint(g,point) {
+    if (g.page !== page) return false;
+    if (g.bezel) return point.radius >= 140;
+    return point.radius <= 180 && (!g.arc || onScale(point)) && (!g.rim || point.radius >= 116);
+  }
+
+  function moveGesture(g,point) {
+    if (Math.hypot(point.x-g.start.x,point.y-g.start.y) > 8) {
+      g.moved = true;
+      g.button?.classList.remove('touch-down');
+    }
+    if (g.arc) previewAt(point);
+    if (g.rim || g.bezel) trackRotation(g,point,g.bezel ? 18 : Number(getControl('step').value));
+  }
+
+  device.addEventListener('pointermove', event => {
+    if (gesture?.id !== event.pointerId) return;
+    const point = pointOnFace(event);
+    if (!validPoint(gesture,point)) {cancelGesture(); return;}
+    moveGesture(gesture,point);
+  });
+
+  device.addEventListener('pointerup', event => {
+    contacts.delete(event.pointerId);
+    if (gesture?.id !== event.pointerId) return;
+    const g = gesture, point = pointOnFace(event);
+    if (!validPoint(g,point)) {cancelGesture(); return;}
+    gesture = null;
+    g.button?.classList.remove('touch-down');
+    moveGesture(g,point);
+    if (g.arc || g.rim || g.bezel) return;
+    const dx = point.x-g.start.x, dy = point.y-g.start.y;
+    if (g.content && ['model','effort','picker','details','review'].includes(page)) {
+      const axis = page === 'model' ? dx : dy, cross = page === 'model' ? dy : dx;
+      if (Math.abs(axis) >= 24 && Math.abs(axis) >= 1.5*Math.abs(cross)) {turn(axis<0?1:-1); return;}
+    }
+    if (g.moved || performance.now()-g.time >= 500) return;
+    if (g.center && onCenterTarget(point)) {press(false,g.time); return;}
+    const released = document.elementFromPoint(event.clientX,event.clientY)?.closest('button');
+    if (!g.button || g.button !== released || !g.button.isConnected || g.button.disabled) return;
+    if (g.button === action) press(true,g.time);
+    else g.button.click();
+  });
+
+  function interrupted(event) {
+    contacts.delete(event.pointerId);
+    if (gesture?.id === event.pointerId) cancelGesture();
+  }
+
+  device.addEventListener('pointercancel',interrupted);
+  device.addEventListener('lostpointercapture',interrupted);
+  face.addEventListener('click',event=>{
+    if (event.detail > 0) {event.preventDefault();event.stopPropagation();}
+  },true);
+  device.addEventListener('contextmenu',event=>event.preventDefault());
+  device.addEventListener('wheel',event=>{
+    if (!event.deltaY || contacts.size) return;
+    event.preventDefault();
+    encoderTurn(Math.sign(event.deltaY));
+  },{passive:false});
+
+  let encoderAngle = 0;
+  function encoderTurn(direction) {
+    encoderAngle = (encoderAngle+direction*4)%360;
+    device.style.setProperty('--encoder-angle',encoderAngle+'deg');
+    turn(direction);
+  }
+
+  function hold() {
+    if (wake()) return;
+    if (page === 'home') openPicker();
+    else back();
+  }
+
+  root.querySelectorAll('[data-key]').forEach(button=>{
+    button.onclick = () => {
+      if (contacts.size) return;
+      const key = button.dataset.key;
+      if (key === 'left' || key === 'right') encoderTurn(key === 'left' ? -1 : 1);
+      else if (key === 'press') press();
+      else hold();
+    };
+  });
+
+  document.addEventListener('keydown',event=>{
+    if (contacts.size || event.altKey || event.metaKey || event.ctrlKey || event.target.closest('input,select,textarea,summary')) return;
+    if (event.repeat && ['Enter',' '].includes(event.key)) {event.preventDefault(); return;}
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      encoderTurn(event.key === 'ArrowLeft' ? -1 : 1);
+    } else if (event.key === 'Escape' || event.key.toLowerCase() === 'h') {
+      event.preventDefault();
+      if (event.key === 'Escape') back(); else hold();
+    } else if (['Enter',' '].includes(event.key) && !event.target.closest('button') && !event.repeat) {
+      event.preventDefault();
+      press();
+    }
+  });
+
+  function updateDesign() {
+    const range = (id, suffix) => {
+      const value = getControl(id).value;
+      getControl(id+'-value').textContent = value+suffix;
+      return value;
+    };
+    root.style.setProperty('--display-size',range('size',' px')+'px');
+    face.style.filter = 'brightness('+range('brightness','%')+'%)';
+    range('step','°');
+    range('delay',' ms');
+    face.classList.toggle('guides',getControl('zones').checked);
+    if (sessions) paint();
+  }
+
+  for (const id of ['size','brightness','step','delay','zones','motion']) getControl(id).oninput = updateDesign;
+  getControl('context-used').oninput = event=>{
+    active().usedTokens = Math.round(active().windowTokens*Number(event.target.value)/100);
+    draw();
+  };
+  getControl('context-reported').onchange = event=>{
+    active().reportsContext = event.target.checked;
+    draw();
+  };
+  getControl('scenario').onchange = event=>setScenario(event.target.selectedOptions[0]);
+  getControl('session-title').oninput = event=>{
+    active().title = event.target.value.trim() || 'Untitled session';
+    draw();
+  };
+  getControl('session-title').onblur = event=>{event.target.value=active().title;};
+  getControl('link-toggle').onclick = toggleLink;
+  getControl('sleep').onclick = () => {
+    if (wake()) return;
+    cancelGesture();
+    const uncertain = abortPending();
+    if (uncertain) report('Check on Mac','The display slept before acknowledgment.');
+    else home();
+    sleeping = true;
+    draw();
+    log('Display asleep');
+  };
+  getControl('next-turn').onclick = () => {
+    cancelGesture();
+    const session = active();
+    session.running = {model:session.model,effort:session.effort};
+    session.status = 'working';
+    session.changedAt = Date.now();
+    log('Next turn started · '+models[session.model].name+' · '+effortLabel(session));
+    home();
+  };
+  getControl('replace').onclick = ()=>changeRequest(true);
+  getControl('resolve').onclick = ()=>changeRequest(false);
+  getControl('reset').onclick = reset;
+  eyebrow.onclick = openPicker;
+  action.onclick = ()=>press(true);
+  cancel.onclick = back;
+  reset();
+
+})();
+</script>
+</body>
+</html>

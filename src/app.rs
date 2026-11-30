@@ -265,6 +265,7 @@ fn approval_sessions<'a>(
 }
 
 struct App {
+    desktop_selection: Option<crate::desktop_selection::DesktopSelection>,
     #[cfg(feature = "bluetooth")]
     companion: Option<token_cafe::companion::Mirror>,
     #[cfg(feature = "bluetooth")]
@@ -328,6 +329,7 @@ pub fn run(
     }
     let now = Instant::now();
     let mut app = App {
+        desktop_selection: crate::desktop_selection::DesktopSelection::start().map_err(|e| eprintln!("Desktop selection: {e}")).ok(),
         #[cfg(feature = "bluetooth")]
         companion: match bluetooth {
             Some(CompanionConfig::Legacy(key)) => Some(token_cafe::companion::Mirror::start(key)),
@@ -596,6 +598,9 @@ impl App {
                 review.status = if sent { "SENDING DECISION..." } else { "REQUEST EXPIRED - OPEN DESKTOP" }.into();
             }
         }
+        if let Some(selection) = &mut self.desktop_selection {
+            selection.publish(&self.scene);
+        }
         self.scene.render(&mut self.fb, chrono::Local::now().time());
         #[cfg(feature = "bluetooth")]
         if let Some(companion) = &mut self.companion {
@@ -827,6 +832,7 @@ impl ApplicationHandler for App {
             WindowEvent::Focused(focused) => {
                 self.update_window_appearance(focused);
                 if focused {
+                    if let Some(selection) = &mut self.desktop_selection { selection.focused(); }
                     return;
                 }
                 self.dragging_scrollbar = false;
