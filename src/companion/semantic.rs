@@ -6,7 +6,7 @@ use crate::{
 };
 use btleplug::{
     api::{Central, Characteristic, Manager as _, Peripheral as _, ScanFilter, ValueNotification, WriteType},
-    platform::{Manager, Peripheral},
+    platform::{Adapter, Manager, Peripheral},
 };
 use chrono::Timelike;
 use companion_core::{
@@ -102,14 +102,26 @@ impl SemanticMirror {
             *status.lock().unwrap() = boards.iter().map(|b| format!("{} connecting", b.name)).collect();
             let runtime = tokio::runtime::Runtime::new().expect("BLE runtime");
             runtime.block_on(async move {
+                let discovery = loop {
+                    match Discovery::new().await {
+                        Ok(discovery) => break Arc::new(discovery),
+                        Err(e) => {
+                            eprintln!("BLE v2 discovery: {e}");
+                            *status.lock().unwrap() =
+                                boards.iter().map(|b| format!("{} Bluetooth unavailable: {e}", b.name)).collect();
+                            sleep(Duration::from_secs(3)).await;
+                        }
+                    }
+                };
                 let mut tasks = vec![];
                 for (i, board) in boards.into_iter().enumerate() {
+                    let discovery = discovery.clone();
                     let shared = shared.clone();
                     let status = status.clone();
                     tasks.push(tokio::spawn(async move {
                         loop {
                             status.lock().unwrap()[i] = format!("{} connecting", board.name);
-                            let text = match run(&board, shared.clone(), status.clone(), i).await {
+                            let text = match run(&discovery, &board, shared.clone(), status.clone(), i).await {
                                 Ok(()) => "disconnected".into(),
                                 Err(e) => {
                                     eprintln!("{} BLE v2 {}: {e}", chrono::Local::now().format("%H:%M:%S"), board.name);
@@ -160,18 +172,45 @@ fn changed_model(store: &Store, last_revision: Option<u64>, resync: bool) -> Opt
     let model = &store.authority.model;
     (resync || last_revision != Some(model.revision)).then(|| model.clone())
 }
-async fn discover(board: &Board) -> Result<Peripheral, Error> {
-    let manager = Manager::new().await?;
-    let adapter = timeout(Duration::from_secs(5), manager.adapters())
-        .await
-        .map_err(|_| "Bluetooth adapter initialization timed out")??
-        .into_iter()
-        .next()
-        .ok_or("No BLE adapter")?;
-    adapter.start_scan(ScanFilter { services: vec![SERVICE] }).await?;
+struct Discovery {
+    adapter: Adapter,
+    started: tokio::sync::Mutex<Option<Instant>>,
+}
+
+impl Discovery {
+    async fn new() -> Result<Self, Error> {
+        let adapter = timeout(Duration::from_secs(10), async { Manager::new().await?.adapters().await })
+            .await
+            .map_err(|_| "Bluetooth adapter initialization timed out")??
+            .into_iter()
+            .next()
+            .ok_or("No BLE adapter")?;
+        Ok(Self { adapter, started: tokio::sync::Mutex::new(None) })
+    }
+
+    async fn renew_scan(&self) -> Result<(), Error> {
+        let mut started = self.started.lock().await;
+        if started.is_some_and(|at| at.elapsed() < Duration::from_secs(5)) {
+            return Ok(());
+        }
+        // Re-arm discovery after an empty scan or radio restart while keeping
+        // the same central and any established links to other boards.
+        let retry = started.take().is_some();
+        if retry {
+            self.adapter.stop_scan().await?;
+            sleep(Duration::from_millis(200)).await;
+        }
+        self.adapter.start_scan(ScanFilter { services: vec![SERVICE] }).await?;
+        *started = Some(Instant::now());
+        Ok(())
+    }
+}
+
+async fn discover(discovery: &Discovery, board: &Board) -> Result<Peripheral, Error> {
+    discovery.renew_scan().await?;
     sleep(Duration::from_secs(5)).await;
     let mut candidates = vec![];
-    for p in adapter.peripherals().await? {
+    for p in discovery.adapter.peripherals().await? {
         if timeout(Duration::from_secs(2), p.properties())
             .await
             .map_err(|_| "Bluetooth device properties timed out")??
@@ -183,7 +222,6 @@ async fn discover(board: &Board) -> Result<Peripheral, Error> {
             candidates.push(p);
         }
     }
-    // Scan is shared by registered links; leaving it active avoids cancelling another link's discovery.
     if candidates.len() != 1 {
         return Err("Registered board absent or ambiguous".into());
     }
@@ -206,9 +244,9 @@ async fn connection_setup<T>(
     }
     result
 }
-async fn connect(board: &Board, start: Instant) -> Result<Link, Error> {
+async fn connect(discovery: &Discovery, board: &Board, start: Instant) -> Result<Link, Error> {
     let peripheral =
-        timeout(Duration::from_secs(15), discover(board)).await.map_err(|_| "BLE discovery timed out")??;
+        timeout(Duration::from_secs(15), discover(discovery, board)).await.map_err(|_| "BLE discovery timed out")??;
     let setup = async {
         peripheral.connect().await?;
         peripheral.discover_services().await?;
@@ -265,13 +303,14 @@ async fn connect(board: &Board, start: Instant) -> Result<Link, Error> {
     .await
 }
 async fn run(
+    discovery: &Discovery,
     board: &Board,
     shared: Arc<Mutex<Store>>,
     status: Arc<Mutex<Vec<String>>>,
     index: usize,
 ) -> Result<(), Error> {
     let start = Instant::now();
-    let mut link = connect(board, start).await?;
+    let mut link = connect(discovery, board, start).await?;
     status.lock().unwrap()[index] = format!("{} synchronizing v2", board.name);
     let result = serve(board, &mut link, shared, status, index, start).await;
     let _ = timeout(Duration::from_secs(2), link.peripheral.disconnect()).await;
@@ -289,6 +328,7 @@ async fn serve(
     let env = |p| sync::envelope(&link.epoch, &authority, p);
     let mut peer = Peer::new(link.device.clone(), link.epoch.clone(), board.production, true);
     let mut hello = false;
+    let mut synced = false;
     let mut resync = false;
     let mut last_sent = None;
     let mut outstanding = VecDeque::new();
@@ -398,12 +438,17 @@ async fn serve(
                 match e.payload.ok_or("Empty message")?{
                     Payload::Resync(_)=>{resync=true;outstanding.clear();},
                     Payload::Applied(a)=>{
-                        status.lock().unwrap()[index]=format!("{} synced v2",board.name);
+                        if last_sent.as_ref().is_none_or(|m|a.revision>m.revision){return Err("Future Applied revision".into());}
+                        if !synced {
+                            let text = format!("{} synced v2", board.name);
+                            eprintln!("{text} (applied revision {})", a.revision);
+                            status.lock().unwrap()[index] = text;
+                            synced = true;
+                        }
                         if let Some((revision, sent))=view_delivery && a.revision>=revision {
                             eprintln!("Board view applied revision={} delivery_ms={}",revision,sent.elapsed().as_millis());
                             view_delivery=None;
                         }
-                        if last_sent.as_ref().is_none_or(|m|a.revision>m.revision){return Err("Future Applied revision".into());}
                         while outstanding.front().is_some_and(|r|*r<=a.revision){outstanding.pop_front();}
                     },
                     Payload::Heartbeat(_)=>(),
@@ -445,7 +490,8 @@ pub async fn exercise_fixture(
         return Err("Fixture host requires exactly one QA-class board".into());
     }
     let start = Instant::now();
-    let mut link = connect(&boards[0], start).await?;
+    let discovery = Discovery::new().await?;
+    let mut link = connect(&discovery, &boards[0], start).await?;
     let mut authority = companion_core::authority::Authority { model };
     let epoch = [0x51; 16];
     let mut peer = Peer::new(boards[0].device.clone(), link.epoch.clone(), true, true);
