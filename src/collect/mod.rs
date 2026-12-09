@@ -5,6 +5,7 @@ mod claude;
 mod codex;
 mod codex_unread;
 mod info;
+mod orca;
 pub use info::SessionInfo;
 #[cfg(target_os = "macos")]
 #[path = "macos.rs"]
@@ -18,7 +19,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::scene::{ForcedPose, Kind, Session, SessionDetail, State, Why};
 pub(crate) use crate::usage::truthy;
 
-/// One live session, as found on disk.
+/// One live session, as found by a provider or workspace collector.
+#[derive(Clone)]
 struct Found {
     id: String,
     name: String,
@@ -36,6 +38,7 @@ struct Found {
     cwd: String,
     active_subagents: Option<usize>,
     claude_identity: Option<claude::Identity>,
+    orca: Option<orca::Origin>,
 }
 
 #[derive(Default)]
@@ -43,6 +46,7 @@ pub struct Collector {
     claude: claude::Claude,
     codex: codex::Codex,
     info: info::InfoCache,
+    orca: orca::Orca,
 }
 
 impl Collector {
@@ -55,6 +59,7 @@ impl Collector {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
         let mut all = self.claude.sessions(now);
         all.extend(self.codex.sessions(now));
+        self.orca.merge(&mut all, now);
         // Full IDs avoid collisions between UUID prefixes and between providers.
         for f in &mut all {
             f.id = session_key(f.kind, if f.session_id.is_empty() { &f.id } else { &f.session_id });

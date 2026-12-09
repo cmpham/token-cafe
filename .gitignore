@@ -4,4 +4,12 @@
 
 /assets/TokenCafe.iconset/
 
+/android/.gradle/
+/android/**/.cxx/
+/android/**/build/
+/android/native/*/*.so
+
+/output/wiring/breadboard-placement.png
+/.codex-attachments/
+.DS_Store
 __pycache__/

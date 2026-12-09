@@ -2,12 +2,13 @@
 //! Desktop servers hold multiple chats; each root session gets its own patron.
 //! Each running `codex` TUI process -> the rollout JSONL it has open
 //! (or the newest thread for its cwd in ~/.codex/state_5.sqlite) -> last
-//! task_started (work) vs task_complete/turn_aborted (idle). Codex logs no
-//! approval requests, so Codex never shows "wait".
+//! task_started (work) vs task_complete/turn_aborted (idle). An opt-in hook
+//! can mark the live turn as waiting for native permission.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -111,6 +112,7 @@ struct Rollout {
     offset: u64,
     state: State,
     since: f64,
+    turn: Option<String>,
     session: String,
     cwd: String,
     started: f64,
@@ -191,8 +193,11 @@ fn has(hay: &[u8], needle: &[u8]) -> bool {
     memchr::memmem::find(hay, needle).is_some()
 }
 
-/// work|idle and when, from a task event line.
-type TaskEvent = (State, Option<f64>);
+struct TaskEvent {
+    state: State,
+    timestamp: Option<f64>,
+    turn: Option<String>,
+}
 
 /// The task event on this line, if it is one.
 fn task_event(raw: &[u8]) -> Option<TaskEvent> {
@@ -202,12 +207,17 @@ fn task_event(raw: &[u8]) -> Option<TaskEvent> {
         return None;
     }
     let o: Value = serde_json::from_slice(raw).ok()?;
-    let ts = parse_ts(o.get("timestamp"));
-    match o.get("payload")?.get("type")?.as_str()? {
-        "task_started" => Some((State::Work, ts)),
-        "task_complete" | "turn_aborted" => Some((State::Idle, ts)),
-        _ => None,
-    }
+    let payload = o.get("payload")?;
+    let state = match payload.get("type")?.as_str()? {
+        "task_started" => State::Work,
+        "task_complete" | "turn_aborted" => State::Idle,
+        _ => return None,
+    };
+    Some(TaskEvent {
+        state,
+        timestamp: parse_ts(o.get("timestamp")),
+        turn: payload.get("turn_id").and_then(Value::as_str).map(str::to_owned),
+    })
 }
 
 /// -> (last task event or None, offset just past the last complete line).
@@ -251,6 +261,31 @@ fn mtime(meta: &fs::Metadata) -> f64 {
     meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0.0, |d| d.as_secs_f64())
 }
 
+/// Match the marker written by tools/approval/codex_attention.py to an exact,
+/// still-running turn. Markers left by a terminated Codex process are inert.
+fn native_permission_since(dir: &Path, rollout: &Rollout) -> Option<f64> {
+    if rollout.state != State::Work {
+        return None;
+    }
+    let turn = rollout.turn.as_deref()?;
+    let safe_id = |id: &str| {
+        (1..=80).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    };
+    if !safe_id(&rollout.session) || !safe_id(turn) {
+        return None;
+    }
+    let marker = fs::symlink_metadata(dir.join(format!("{}.{}", rollout.session, turn))).ok()?;
+    (marker.is_file() && marker.permissions().mode() & 0o077 == 0).then(|| mtime(&marker))
+}
+
+fn status(rollout: &Rollout, attention: Option<&Path>, process_start: f64) -> (State, Why, f64) {
+    let waiting_since = attention.and_then(|dir| native_permission_since(dir, rollout));
+    match waiting_since.filter(|&since| since >= process_start) {
+        Some(since) => (State::Wait, Why::Perm, since.max(rollout.since)),
+        None => (rollout.state, Why::None, rollout.since),
+    }
+}
+
 impl Codex {
     fn rollout_info(&mut self, path: &Path) -> Option<Rollout> {
         let meta = fs::metadata(path).ok()?;
@@ -265,9 +300,10 @@ impl Codex {
                     // leave a half-written last line for next time
                     let end = memchr::memrchr(b'\n', &data).map_or(0, |i| i + 1);
                     for raw in data[..end].split(|&b| b == b'\n') {
-                        if let Some((state, ts)) = task_event(raw) {
-                            r.state = state;
-                            r.since = ts.filter(|&t| t != 0.0).unwrap_or(mtime);
+                        if let Some(event) = task_event(raw) {
+                            r.state = event.state;
+                            r.since = event.timestamp.filter(|&t| t != 0.0).unwrap_or(mtime);
+                            r.turn = event.turn;
                         }
                     }
                     r.offset += end as u64;
@@ -300,8 +336,9 @@ impl Codex {
                         .map(str::to_owned),
                     own_id: meta.pointer("/payload/id").and_then(Value::as_str).unwrap_or(&session).to_owned(),
                     offset: done,
-                    state: ev.map_or(State::Idle, |e| e.0),
-                    since: ev.and_then(|e| e.1).filter(|&t| t != 0.0).unwrap_or(mtime),
+                    state: ev.as_ref().map_or(State::Idle, |e| e.state),
+                    since: ev.as_ref().and_then(|e| e.timestamp).filter(|&t| t != 0.0).unwrap_or(mtime),
+                    turn: ev.and_then(|e| e.turn),
                     cwd: meta.pointer("/payload/cwd").and_then(Value::as_str).unwrap_or("").to_owned(),
                     started: parse_ts(meta.pointer("/payload/timestamp")).unwrap_or(0.0),
                     child: meta.pointer("/payload/source/subagent").is_some()
@@ -316,10 +353,20 @@ impl Codex {
 
     pub fn sessions(&mut self, now: f64) -> Vec<Found> {
         let db = Connection::open_with_flags(codex_dir().join("state_5.sqlite"), OpenFlags::SQLITE_OPEN_READ_ONLY).ok();
-        self.collect(now, processes(), db.as_ref())
+        let attention = crate::usage::home().join(".token-cafe/codex-attention");
+        let private_dir = |path: &Path| {
+            fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir() && meta.permissions().mode() & 0o077 == 0)
+        };
+        let attention = attention
+            .parent()
+            .filter(|path| private_dir(path) && private_dir(&attention))
+            .map(|_| attention.as_path());
+        self.collect(now, processes(), db.as_ref(), attention)
     }
 
-    fn collect(&mut self, now: f64, mut processes: Vec<Process>, db: Option<&Connection>) -> Vec<Found> {
+    fn collect(
+        &mut self, now: f64, mut processes: Vec<Process>, db: Option<&Connection>, attention: Option<&Path>,
+    ) -> Vec<Found> {
         // Prefer desktop titles when the same root is also held by a CLI process.
         processes.sort_by_key(|p| (p.mode == Mode::Tui, p.pid));
         let mut out: HashMap<String, Found> = HashMap::new();
@@ -349,16 +396,18 @@ impl Codex {
                         .filter(|t| !t.is_empty())
                         .map(|title| title.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect())
                         .unwrap_or_else(|| session_name(cwd, &r.session));
+                    let (state, why, since) = status(r, attention, p.start);
                     let found = Found {
+                        orca: None,
                         claude_identity: None,
                         cwd: cwd.to_owned(),
                         active_subagents: Some(active_children(&infos, &r.session)),
                         id: short_id(&r.session),
                         name,
                         kind: Kind::Codex,
-                        state: r.state,
-                        why: Why::None,
-                        since: r.since,
+                        state,
+                        why,
+                        since,
                         started: r.started,
                         session_id: r.session.clone(),
                         project: cwd.to_owned(),
@@ -372,12 +421,14 @@ impl Codex {
             // Use the root for identity, status and checkout; a child may have a
             // newer event and a different cwd, but is not the patron itself.
             let root = infos.iter().filter(|r| !r.child).max_by(|a, b| a.since.total_cmp(&b.since));
-            let (uuid, state, since) = root.map_or_else(
-                || (format!("{:08x}", p.pid), State::Idle, if p.start != 0.0 { p.start } else { now }),
-                |r| (r.session.clone(), r.state, r.since),
+            let uuid = root.map_or_else(|| format!("{:08x}", p.pid), |r| r.session.clone());
+            let (state, why, since) = root.map_or_else(
+                || (State::Idle, Why::None, if p.start != 0.0 { p.start } else { now }),
+                |r| status(r, attention, p.start),
             );
             let cwd = root.map(|r| r.cwd.as_str()).filter(|s| !s.is_empty()).unwrap_or(&p.cwd);
             let found = Found {
+                orca: super::orca::terminal_origin(p.pid),
                 claude_identity: None,
                 cwd: cwd.to_owned(),
                 active_subagents: Some(active_children(&infos, &uuid)),
@@ -385,7 +436,7 @@ impl Codex {
                 name: session_name(cwd, &uuid),
                 kind: Kind::Codex,
                 state,
-                why: Why::None,
+                why,
                 since,
                 started: p.start,
                 session_id: uuid.clone(),
@@ -469,7 +520,7 @@ mod tests {
         fs::write(&child, format!("{meta}\n{}\n", event_line("task_started", "2026-10-12T01:02:00Z"))).unwrap();
         let mut proc = server(&[root, child]);
         proc.mode = Mode::Tui;
-        let found = Codex::default().collect(1.0, vec![proc], None);
+        let found = Codex::default().collect(1.0, vec![proc], None, None);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id, "root");
         assert_eq!(found[0].cwd, "/projects/moon-cafe");
@@ -490,14 +541,14 @@ mod tests {
         fs::write(&modern, format!("{meta}\n{}\n", event_line("task_started", "2026-10-12T01:01:00Z"))).unwrap();
         let mut collector = Codex::default();
         let paths = [root.clone(), child.clone(), child.clone(), idle, other, modern];
-        let found = collector.collect(1.0, vec![server(&paths)], None);
+        let found = collector.collect(1.0, vec![server(&paths)], None, None);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].active_subagents, Some(2));
         let mut file = fs::OpenOptions::new().append(true).open(&child).unwrap();
         writeln!(file, "{}", event_line("task_complete", "2026-10-12T01:02:00Z")).unwrap();
-        let found = collector.collect(1.0, vec![server(&paths)], None);
+        let found = collector.collect(1.0, vec![server(&paths)], None, None);
         assert_eq!(found[0].active_subagents, Some(1));
-        let found = collector.collect(1.0, vec![server(&[root])], None);
+        let found = collector.collect(1.0, vec![server(&[root])], None, None);
         assert_eq!(found[0].active_subagents, Some(0));
     }
 
@@ -556,7 +607,7 @@ mod tests {
         )
         .unwrap();
         let mut collector = Codex::default();
-        let found = collector.collect(1.0, vec![server(&paths), server(&paths)], Some(&db));
+        let found = collector.collect(1.0, vec![server(&paths), server(&paths)], Some(&db), None);
         assert_eq!(found.len(), 2);
         let a_found = found.iter().find(|f| f.name == "Moon Café").unwrap();
         let b_found = found.iter().find(|f| f.name == "Star Charts").unwrap();
@@ -568,12 +619,48 @@ mod tests {
 
         let mut file = fs::OpenOptions::new().append(true).open(&a).unwrap();
         writeln!(file, "{}", event_line("task_complete", "2026-10-12T01:02:00Z")).unwrap();
-        let found = collector.collect(1.0, vec![server(std::slice::from_ref(&a))], Some(&db));
+        let found = collector.collect(1.0, vec![server(std::slice::from_ref(&a))], Some(&db), None);
         assert_eq!(found.len(), 1); // closed logs no longer produce patrons
         assert_eq!(found[0].state, State::Idle);
         assert_eq!(collector.rollouts.len(), 1);
-        assert!(collector.collect(1.0, vec![server(&[])], Some(&db)).is_empty());
+        assert!(collector.collect(1.0, vec![server(&[])], Some(&db), None).is_empty());
         assert!(collector.rollouts.is_empty());
+    }
+
+    #[test]
+    fn native_permission_alert_only_applies_to_the_live_turn() {
+        let dir = TestDir::new();
+        let path = rollout(&dir.0, "root", None, "task_started");
+        let marker = dir.0.join("root.turn-1");
+        let write_marker = || {
+            fs::write(&marker, []).unwrap();
+            fs::set_permissions(&marker, fs::Permissions::from_mode(0o600)).unwrap();
+        };
+        let append_event = |kind: &str, turn: &str| {
+            let event = serde_json::json!({"type": "event_msg", "payload": {"type": kind, "turn_id": turn}});
+            writeln!(fs::OpenOptions::new().append(true).open(&path).unwrap(), "{event}").unwrap();
+        };
+        let mut collector = Codex::default();
+        let mut read_status = |start| {
+            let mut process = server(std::slice::from_ref(&path));
+            process.start = start;
+            let rows = collector.collect(1.0, vec![process], None, Some(&dir.0));
+            (rows[0].state, rows[0].why)
+        };
+
+        write_marker();
+        assert_eq!(read_status(1.0), (State::Work, Why::None)); // Older rollouts have no turn ID.
+        append_event("task_started", "turn-1");
+        assert_eq!(read_status(1.0), (State::Wait, Why::Perm));
+        assert_eq!(read_status(mtime(&fs::metadata(&marker).unwrap()) + 1.0), (State::Work, Why::None));
+        fs::remove_file(&marker).unwrap();
+        assert_eq!(read_status(1.0), (State::Work, Why::None)); // Codex resumed after a native answer.
+        write_marker();
+        assert_eq!(read_status(1.0), (State::Wait, Why::Perm));
+        append_event("turn_aborted", "turn-1");
+        assert_eq!(read_status(1.0), (State::Idle, Why::None)); // No stale alert if a cleanup hook was skipped.
+        append_event("task_started", "turn-2");
+        assert_eq!(read_status(1.0), (State::Work, Why::None));
     }
 
     #[test]
@@ -595,10 +682,10 @@ mod tests {
         let path = dir.0.join("rollout-test.jsonl");
         fs::write(&path, "{\"type\":").unwrap();
         let mut collector = Codex::default();
-        assert!(collector.collect(1.0, vec![server(std::slice::from_ref(&path))], None).is_empty());
+        assert!(collector.collect(1.0, vec![server(std::slice::from_ref(&path))], None, None).is_empty());
         let valid = rollout(&dir.0, "test", None, "task_started");
         assert_eq!(path, valid);
-        let found = collector.collect(1.0, vec![server(&[valid])], None);
+        let found = collector.collect(1.0, vec![server(&[valid])], None, None);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].name, "moon-cafe-st");
     }
@@ -610,7 +697,7 @@ mod tests {
         let mut cli = server(std::slice::from_ref(&path));
         cli.mode = Mode::Tui;
         let mut collector = Codex::default();
-        let found = collector.collect(1.0, vec![cli, server(&[path])], None);
+        let found = collector.collect(1.0, vec![cli, server(&[path])], None, None);
         assert_eq!(found.len(), 1);
         assert!(found[0].target.is_some());
         assert_eq!(found[0].name, "moon-cafe-ot");

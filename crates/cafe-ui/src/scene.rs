@@ -588,6 +588,14 @@ impl Scene {
             })
             .map(|s| s.id.clone())
             .collect();
+        if self.review.as_ref().is_some_and(|review| {
+            let request = review.request();
+            request.id.is_empty()
+                && ended.contains(&request.session)
+                && self.sessions.iter().any(|s| s.id == request.session && s.why == Why::Perm)
+        }) {
+            self.review = None;
+        }
         for id in ended {
             self.mark_resolved(&id);
         }
@@ -1813,7 +1821,7 @@ impl Scene {
                 })
                 .filter(|text| !text.is_empty())
                 .unwrap_or(if permission {
-                    "OPEN REQUEST FOR PERMISSION DETAILS"
+                    "ANSWER IN THE ORIGINAL SESSION"
                 } else {
                     "OPEN REQUEST TO READ THE QUESTION"
                 });
@@ -2423,6 +2431,24 @@ mod tests {
         assert_eq!(scene.resolved_attention["a"].0, timestamp, "refresh cannot replay the resolved notification");
         scene.set_sessions(&[session("a", State::Wait)]);
         assert!(!scene.resolved_attention.contains_key("a"));
+    }
+
+    #[test]
+    fn closing_native_permission_clears_its_read_only_review() {
+        let mut scene = Scene::new();
+        let mut waiting = session("codex", State::Wait);
+        waiting.kind = Kind::Codex;
+        waiting.why = Why::Perm;
+        scene.set_sessions(core::slice::from_ref(&waiting));
+        scene.click(60, a::WIN_Y + 45);
+        assert!(scene.review.as_ref().is_some_and(|review| !review.actionable));
+
+        waiting.state = State::Work;
+        waiting.why = Why::None;
+        scene.set_sessions(&[waiting]);
+        assert!(scene.review.is_none());
+        assert!(scene.attention_id().is_none());
+        assert_eq!(scene.selected_id(), Some("codex"));
     }
 
     #[test]

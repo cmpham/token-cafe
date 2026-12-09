@@ -497,7 +497,7 @@ impl InfoCache {
         let mut used = HashSet::new();
         let mut result = Vec::new();
         for f in found {
-            let path = if f.kind == Kind::Claude {
+            let path = if f.kind == Kind::Claude && !f.session_id.starts_with("orca:") {
                 let root = f.claude_identity.as_ref().map(|i| i.config_dir.clone()).unwrap_or_else(claude_dir);
                 self.claude_path(&root, &f.session_id)
             } else {
@@ -538,14 +538,24 @@ impl InfoCache {
             } else {
                 (None, None, None, None)
             };
+            let state_source = if inferred_wait {
+                "assistant_handoff"
+            } else if f.orca.as_ref().is_some_and(|origin| origin.reported) {
+                "orca"
+            } else if f.kind == Kind::Codex && f.state == State::Wait {
+                "codex_permission_hook"
+            } else {
+                "provider_status"
+            };
             result.push(SessionInfo(json!({
                 "claude": f.claude_identity.as_ref().map(|i| i.json()),
+                "orca": f.orca.as_ref().map(|origin| json!({"address": origin.address, "surface": origin.surface()})),
                 "navigation": f.target.as_ref().and_then(crate::scene::SessionTarget::url),
                 "id":f.session_id, "kind": if f.kind==Kind::Codex {"codex"} else {"claude"},
                 "title":excerpt(&f.name), "project":f.project,
                 "state":match f.state {State::Work=>"work",State::Idle=>"idle",State::Wait=>"wait"},
                 "state_since":f.since,
-                "state_source":if inferred_wait {"assistant_handoff"} else {"provider_status"},
+                "state_source":state_source,
                 "question":question, "task":task, "task_scope":if f.state==State::Idle {"last_request"} else {"latest_observed_request"},
                 "progress":progress, "last_activity":activity,
                 "fallback":match f.state {State::Work=>"WORKING",State::Idle=>"IDLE",State::Wait=>"WAITING FOR YOU"},
@@ -588,6 +598,7 @@ mod tests {
     }
     fn found(path: &Path) -> Found {
         Found {
+            orca: None,
             claude_identity: None,
             cwd: String::new(),
             active_subagents: None,

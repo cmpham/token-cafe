@@ -4,7 +4,7 @@
 
 **Your AI coding agents, as regulars at a pixel-art night café.**
 
-Claude Code and Codex sessions running on your machine take a seat, including local sessions in their macOS desktop apps.
+Claude Code and Codex sessions running on your machine take a seat, including local sessions in their macOS desktop apps and Orca.
 They type while they work, nap while you're away, and raise a hand when they need you.
 
 ![Rust](https://img.shields.io/badge/Rust-2024-dea584?logo=rust&logoColor=white)
@@ -155,6 +155,7 @@ Session discovery and monthly token accounting read local files. Optional compan
 |---|---|
 | **Claude Code** sessions | `~/.claude/sessions/<pid>.json`: live CLI and desktop Code-tab sessions, with status and what they are waiting for. On macOS, desktop records in `~/Library/Application Support/Claude/claude-code-sessions/` supply chat titles and archive status |
 | **Codex** sessions | running CLI and desktop `app-server` processes → their open rollout logs → whether each chat’s last task started or finished. Desktop chats get separate patrons, titled from `~/.codex/state_5.sqlite`; CLI sessions can also use its cwd fallback |
+| **Orca** sessions | the local Orca CLI supplies open Codex and Claude chats and live terminal panes, including waiting states |
 | **The tab** | every transcript under `~/.claude/projects/` and `~/.codex/sessions/` written this month; each API response carries its token counts |
 | **Cache** | `~/Library/Caches/token-cafe/usage.json` on macOS; `~/.cache/token-cafe/usage.json` on Linux. `XDG_CACHE_HOME` overrides either default |
 
@@ -179,6 +180,8 @@ On macOS, native `libproc` and `sysctl` calls discover processes, working direct
 Desktop discovery is automatic: launch Token Café without `--demo`. Codex gets one patron per loaded root chat with an open rollout log; helper processes, archived chats and subagent-only logs are excluded. CLI and desktop references to the same chat are deduplicated. Closing a chat removes its patron when the server releases the log; the desktop app can keep idle chats loaded in the background. Saved sidebar history alone does not count as a live session.
 
 Claude desktop support covers the **Code tab's local Claude Code sessions**, preserving busy, idle and permission/question states. Ordinary Claude Chat, Cowork VM sessions, and cloud-only chats are not detected. Desktop titles/archive metadata refresh every five seconds; live status still refreshes every second. These local desktop formats can change between app versions.
+
+Orca tracking runs automatically while Orca is open and its CLI is available. It checks the local runtime every three seconds, includes open chat tabs and live terminal panes, and matches native terminal sessions by Orca's terminal handle. SSH and paired-server workspaces are outside the local inventory. Use `--session-info` to see each Orca session's address, surface, and status source. Requests detected by Orca are answered in Orca.
 
 ## Under the hood
 

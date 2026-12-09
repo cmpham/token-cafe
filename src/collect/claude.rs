@@ -264,6 +264,7 @@ fn sessions_at(
         out.insert(
             sid,
             Found {
+                orca: super::orca::terminal_origin(pid),
                 claude_identity: Some(Identity {
                     config_dir: directory.parent().unwrap_or(directory).to_owned(),
                     surface: match d.get("entrypoint").and_then(Value::as_str) {

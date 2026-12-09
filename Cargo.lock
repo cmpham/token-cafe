@@ -2352,6 +2352,7 @@ dependencies = [
  "objc2-app-kit",
  "png",
  "rusqlite",
+ "serde",
  "serde_json",
  "sha2",
  "softbuffer",

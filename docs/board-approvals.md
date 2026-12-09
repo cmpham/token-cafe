@@ -6,7 +6,7 @@ Tap a waiting patron, then tap VIEW in its bottom preview to open the full quest
 
 Live Claude `PermissionRequest` hooks expose **Approve once** and **Deny**. These return `allow`/`deny` through the exact hook invocation, without changing permission rules or tool arguments. Requests expire after 590 seconds, after a provider disconnect, or when handed to the desktop. Failure/timeout leaves Claude's native permission flow in control. A result says “Decision returned to hook”; it does not claim the requested action executed successfully.
 
-Unlinked conversational questions and other requests have a read-only review and desktop handoff. The opt-in Codex relay below supports bounded choices and approvals for clients that launch through it. No decision is inferred from transcript text. Codex desktop approvals are **not implemented**: this machine's running app-server processes do not expose an attachable control socket. Starting a separate app-server would not answer their existing requests. Existing Claude prompts that predate hook installation also stay in the desktop app. Claude sandbox network prompts do not fire PermissionRequest hooks.
+Unlinked conversational questions and other requests have a read-only review and desktop handoff. The optional Codex hook adds an alert for native permission prompts. The opt-in Codex relay supports bounded choices and approvals for clients that launch through it. Existing Claude prompts that predate hook installation also stay in the desktop app. Claude sandbox network prompts do not fire PermissionRequest hooks.
 
 ## Install / remove
 
@@ -84,6 +84,32 @@ executed by this fixture. Three isolated Python bridge tests and three Rust
 broker tests passed. Actual execution of the screenshot's command was not tested
 or authorized by this repair.
 
+## Codex native permission alerts
+
+From a stable checkout, register the observer in the user profile with:
+
+```sh
+python3 tools/approval/codex_attention.py install
+```
+
+In Codex Desktop, open **Settings → Hooks** or select **Review hooks** in the
+composer. Review and trust the four Token Café hook entries, then start a fresh
+local session. The CLI uses `/hooks`. Use `python3 tools/approval/codex_attention.py
+remove` from the same checkout to unregister the observer. The installer honors
+`CODEX_HOME` and preserves other hooks.
+
+The observer writes an empty private marker keyed by session and turn. Token Café
+shows an approval alert for a matching live turn. Read and decide the request in
+Codex. The alert clears when Codex resumes model work, stops the turn, or interrupts
+it. Approval of a long-running tool can leave the alert visible until Codex resumes
+model work or the turn ends. `token-cafe --session-info --watch` reports the source
+as `codex_permission_hook` while the alert is visible. See the [Codex hook reference](https://learn.chatgpt.com/docs/hooks#permissionrequest).
+
+For a Desktop smoke test, ask a fresh local chat to request approval for
+`/usr/bin/printf 'TOKEN_CAFE_APPROVAL_QA\n'` outside its sandbox. Wait for the
+patron's `!` alert before answering. Repeat with one-time approval, denial, and
+cancellation. In each case the alert should clear as the turn resumes or ends.
+
 ## Codex relay integration (2026-10-16)
 
 The opt-in `tools/approval/codex_relay.py` relays an owning client's app-server
@@ -98,7 +124,7 @@ firmware. This command is a server transport for an app-server client, not an
 interactive terminal client. No model turn starts and no permission is granted
 just by launching it. Remove the wrapper to stop offering board requests.
 
-**Existing Codex Desktop sessions remain unsupported.** Read-only inspection
+**Unwrapped Codex Desktop sessions cannot use relay decisions.** Read-only inspection
 found no attachable control socket on the running Desktop processes. Starting
 another server cannot answer their requests. No Desktop session was restarted or
 answered during this work. Rollout files are detection-only, never a response
