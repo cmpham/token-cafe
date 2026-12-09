@@ -1,12 +1,12 @@
-// The Mac owns the recent list and action targets. A key token is valid only for
-// the page that issued it. No executable paths or shortcuts come from the board.
+// The Mac owns recent app identities and page-specific detail controls.
+// No executable paths or shortcuts come from the board.
 import AppKit
 import ApplicationServices
 
 private struct DeckKey: Encodable {
   let token: UInt32
   let label: String
-  let icon: [UInt8]
+  var icon: [UInt8]
 }
 private struct DeckPage: Encodable {
   var title = "Recent apps"
@@ -15,7 +15,6 @@ private struct DeckPage: Encodable {
   var keys: [DeckKey] = []
 }
 private enum DeckTarget {
-  case app(String)
   case window(NSRunningApplication, AXUIElement)
   case pin(NSRunningApplication, window: AXUIElement, control: AXUIElement, title: String)
   case list(windows: Bool, start: Int)
@@ -38,6 +37,8 @@ private final class StreamDeck {
   ]
   var recent: [String] = []
   var actions: [UInt32: DeckTarget] = [:]
+  var appKeys: [UInt32: String] = [:]
+  var badges: [String: DockBadge] = [:]
   var selected: String?
   var nextToken: UInt32 = 10
   var observer: NSObjectProtocol?
@@ -85,7 +86,7 @@ private final class StreamDeck {
     recent = Array(recent.prefix(6))
     defaults.set(recent, forKey: "recentApps")
   }
-  func icon(_ url: URL) -> [UInt8] {
+  func icon(_ url: URL, badge: DockBadge?) -> [UInt8] {
     let side = 44
     let image = workspace.icon(forFile: url.path)
     var rect = CGRect(x: 0, y: 0, width: side, height: side)
@@ -105,6 +106,7 @@ private final class StreamDeck {
       ctx.fill(bounds)
       ctx.interpolationQuality = .high
       ctx.draw(cg, in: bounds)
+      badge?.draw(in: ctx, side: CGFloat(side))
       var rgb565 = [UInt8]()
       rgb565.reserveCapacity(side * side * 2)
       for i in stride(from: 0, to: raw.count, by: 4) {
@@ -118,45 +120,69 @@ private final class StreamDeck {
       return rgb565
     }
   }
-  func add(_ label: String, _ target: DeckTarget, pixels: [UInt8] = []) {
-    let token = nextToken
-    nextToken += 1
+  func allocateToken() -> UInt32 {
+    defer { nextToken += 1 }
+    return nextToken
+  }
+  func add(_ label: String, _ target: DeckTarget) {
+    let token = allocateToken()
     actions[token] = target
-    page.keys.append(DeckKey(token: token, label: clipped(label, 64), icon: pixels))
+    page.keys.append(DeckKey(token: token, label: clipped(label, 64), icon: []))
   }
   func apps() {
     selected = nil
     actions.removeAll()
     page = DeckPage()
+    // Back can display the previous grid while this refresh is in flight.
+    // Keep each app's token attached to its bundle even when the grid reorders.
+    badges = DockBadge.current(for: Set(recent)) ?? badges
+    let previous = appKeys
+    appKeys.removeAll()
     for id in recent {
       guard let url = workspace.urlForApplication(withBundleIdentifier: id) else { continue }
       let name = running(id)?.localizedName ?? url.deletingPathExtension().lastPathComponent
-      add(name, .app(id), pixels: icon(url))
+      let token = previous.first { $0.value == id }?.key ?? allocateToken()
+      appKeys[token] = id
+      page.keys.append(DeckKey(token: token, label: clipped(name, 64), icon: icon(url, badge: badges[id])))
     }
     if page.keys.isEmpty { page.notice = "Switch to a Mac app, then reopen Stream Deck." }
+  }
+  func refreshBadges() -> DeckPage? {
+    guard !page.detail, let current = DockBadge.current(for: Set(appKeys.values)), current != badges
+    else { return nil }
+    for index in page.keys.indices {
+      guard let id = appKeys[page.keys[index].token], current[id] != badges[id],
+        let url = workspace.urlForApplication(withBundleIdentifier: id)
+      else { continue }
+      page.keys[index].icon = icon(url, badge: current[id])
+    }
+    badges = current
+    return page
   }
   func windows(_ app: NSRunningApplication) -> [AXUIElement] {
     let root = AXUIElementCreateApplication(app.processIdentifier)
     AXUIElementSetMessagingTimeout(root, 0.4)
     return (attribute(root, kAXWindowsAttribute) as? [AXUIElement]) ?? []
   }
+  func showApps(notice: String = "") {
+    if page.detail { apps() }
+    page.notice = notice
+  }
   func details(_ app: NSRunningApplication, start: Int = 0, showWindows: Bool = false) {
-    actions.removeAll()
-    selected = app.bundleIdentifier
-    page = DeckPage(title: clipped(app.localizedName ?? "App", 64), notice: "", detail: true)
-    guard let id = selected, windowsSupported.contains(id) else {
-      page.notice = "App opened. No additional controls."
+    guard let id = app.bundleIdentifier, windowsSupported.contains(id) else {
+      showApps()
       return
     }
     guard AXIsProcessTrusted() else {
-      page.notice = "Enable macOS Accessibility for app controls."
+      showApps(notice: "Enable macOS Accessibility for app controls.")
       return
     }
+    var detail = DeckPage(title: clipped(app.localizedName ?? "App", 64), notice: "", detail: true)
     var items: [(String, DeckTarget)] = []
     let hasPins = id == codexBundle || id == claudeBundle
     let listingPins = hasPins && !showWindows
     if listingPins {
-      page.title = clipped("\(app.localizedName ?? "App") · Pinned", 64)
+      detail.title = clipped("\(app.localizedName ?? "App") · Pinned", 64)
       let root = AXUIElementCreateApplication(app.processIdentifier)
       AXUIElementSetMessagingTimeout(root, 0.4)
       _ = AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
@@ -167,20 +193,29 @@ private final class StreamDeck {
         for (row, control) in zip(pins.rows, pins.controls) where !row.title.isEmpty {
           items.append((row.title, .pin(app, window: window, control: control, title: row.title)))
         }
-        if items.isEmpty { page.notice = "No pinned sessions" }
+        if items.isEmpty { detail.notice = "No pinned sessions" }
       } catch {
-        page.notice = id == claudeBundle ? "Show the Claude Code sidebar, then refresh." : "Show the Pinned sidebar, then refresh."
+        detail.notice = id == claudeBundle ? "Show the Claude Code sidebar, then try again." : "Show the Pinned sidebar, then try again."
       }
-      if items.isEmpty { items.append(("Refresh pins", .list(windows: false, start: 0))) }
-      items.append(("Windows", .list(windows: true, start: 0)))
+      if !windows(app).isEmpty {
+        if items.isEmpty { items.append(("Refresh pins", .list(windows: false, start: 0))) }
+        items.append(("Windows", .list(windows: true, start: 0)))
+      }
     } else {
       for (i, w) in windows(app).enumerated() {
         let title = normalizedTitle(string(w, kAXTitleAttribute))
         items.append((title.isEmpty ? "Window \(i+1)" : title, .window(app, w)))
       }
-      if items.isEmpty { page.notice = "No windows available" }
+      if items.isEmpty { detail.notice = "No windows available" }
       if hasPins { items.append(("Pinned sessions", .list(windows: false, start: 0))) }
     }
+    guard !items.isEmpty else {
+      showApps(notice: detail.notice)
+      return
+    }
+    selected = id
+    actions.removeAll()
+    page = detail
     let perPage = items.count > 6 ? 5 : 6
     offset = start < items.count ? start : 0
     for (label, target) in items.dropFirst(offset).prefix(perPage) { add(label, target) }
@@ -234,15 +269,17 @@ private final class StreamDeck {
       reply(page)
       return
     }
+    if let id = appKeys[token] {
+      if page.detail { apps() }
+      open(id, reply: reply)
+      return
+    }
     guard let target = actions[token] else {
       page.notice = "Selection expired. Choose again."
       reply(page)
       return
     }
     switch target {
-    case .app(let id):
-      open(id, reply: reply)
-      return
     case .window(let app, let window):
       guard !app.isTerminated, windows(app).contains(where: { CFEqual($0, window) }), focus(app)
       else {
@@ -286,13 +323,14 @@ func runStreamDeck() -> Never {
     while let line = readLine(), let token = UInt32(line) {
       let completed = DispatchSemaphore(value: 0)
       DispatchQueue.main.async {
-        deck.handle(token) { page in
+        func finish(_ page: DeckPage?) {
           if let data = try? JSONEncoder().encode(page) {
             FileHandle.standardOutput.write(data)
             FileHandle.standardOutput.write(Data([10]))
           }
           completed.signal()
         }
+        if token == 0 { finish(deck.refreshBadges()) } else { deck.handle(token, reply: finish) }
       }
       completed.wait()
     }

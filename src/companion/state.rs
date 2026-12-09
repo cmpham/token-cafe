@@ -80,6 +80,16 @@ impl Store {
         let pixels = self.icons.get(&sha256).unwrap_or_default().to_vec();
         companion_core::wire::DeckIcon { sha256, pixels }
     }
+    pub fn queue_deck_input(&mut self, token: u32, navigation_busy: bool) -> Option<std::sync::mpsc::Receiver<bool>> {
+        if token != cafe_ui::deck::BACK && (navigation_busy || self.deck_input.is_some()) {
+            return None;
+        }
+        let (reply, result) = std::sync::mpsc::channel();
+        if let Some((_, _, superseded)) = self.deck_input.replace((token, Instant::now(), reply)) {
+            let _ = superseded.send(false);
+        }
+        Some(result)
+    }
     pub fn body(&self, sha: &[u8]) -> Option<&[u8]> {
         self.blobs.get(sha).map(|(b, _)| b.as_slice())
     }
@@ -541,6 +551,19 @@ impl Store {
 mod tests {
     use super::*;
     use companion_core::authority::Peer;
+    #[test]
+    fn deck_back_supersedes_a_queued_board_tap() {
+        let mut store = Store::new([1; 16]);
+        let first = store.queue_deck_input(cafe_ui::deck::FIRST_KEY, false).unwrap();
+        assert!(store.queue_deck_input(cafe_ui::deck::FIRST_KEY + 1, true).is_none());
+        let back = store.queue_deck_input(cafe_ui::deck::BACK, true).unwrap();
+        assert!(!first.try_recv().unwrap());
+        let (token, _, reply) = store.deck_input.take().unwrap();
+        assert_eq!(token, cafe_ui::deck::BACK);
+        reply.send(true).unwrap();
+        assert!(back.try_recv().unwrap());
+    }
+
     #[test]
     fn invalid_replacement_restores_the_committed_model() {
         let mut scene = scene();

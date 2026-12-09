@@ -1737,6 +1737,22 @@ fn deck_swipe_icons_and_stale_touch_roundtrip() {
 }
 
 #[test]
+fn badge_changes_publish_new_icon_for_same_tile() {
+    use cafe_ui::deck::{ICON_BYTES, Key, Page};
+    let mut icons = companion_core::deck::Icons::default();
+    let mut grid =
+        Page { keys: vec![Key { token: 10, label: "Slack".into(), icon: vec![1; ICON_BYTES] }], ..Default::default() };
+    let initial = icons.publish(&grid, None);
+    grid.keys[0].icon[32] = 2;
+    let badged = icons.publish(&grid, Some(&initial));
+    assert_ne!(initial.keys[0].icon, badged.keys[0].icon);
+    assert_eq!(icons.render_page(&badged), grid);
+    assert_eq!(icons.publish(&grid, Some(&badged)), badged);
+    grid.keys[0].icon[32] = 1;
+    assert_eq!(icons.publish(&grid, Some(&badged)), initial);
+}
+
+#[test]
 fn deck_rejects_truncated_or_corrupted_icon() {
     let pixels = vec![17; cafe_ui::deck::ICON_BYTES];
     let digest = companion_core::crypto::hash(&pixels).to_vec();

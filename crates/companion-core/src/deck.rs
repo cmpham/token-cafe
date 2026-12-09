@@ -24,12 +24,12 @@ impl Icons {
             .keys
             .iter()
             .map(|k| {
-                // Tokens are immutable within a page. Reuse the digest on ordinary desktop ticks.
+                // A badge can change the icon pixels while its app keeps the same token.
                 let existing = previous.and_then(|p| p.keys.iter().find(|old| old.token == k.token));
-                let icon = if let Some(old) = existing {
-                    old.icon.clone()
-                } else if k.icon.is_empty() {
+                let icon = if k.icon.is_empty() {
                     Vec::new()
+                } else if let Some(old) = existing.filter(|old| self.get(&old.icon) == Some(k.icon.as_slice())) {
+                    old.icon.clone()
                 } else {
                     let digest = crate::crypto::hash(&k.icon).to_vec();
                     self.put(digest.clone(), k.icon.clone());

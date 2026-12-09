@@ -1,6 +1,11 @@
 import AppKit
 import ApplicationServices
 
+precondition(DockBadge("  ") == nil && DockBadge("0") == nil)
+precondition(DockBadge("•") == .dot && DockBadge("!") == .dot)
+precondition(DockBadge(" 7 ") == .count("7") && DockBadge("٩٩") == .count("99"))
+precondition(DockBadge("99+") == .count("99+") && DockBadge("1000") == .count("99+"))
+
     precondition(voiceLabelMatches(" Start\nVoice Chat ", labels: ["Start voice chat"]))
     precondition(!voiceLabelMatches("Stop voice chat", labels: ["Start voice chat"]))
     precondition(!voiceLabelMatches("Start new voice chat", labels: ["Start voice chat"]))

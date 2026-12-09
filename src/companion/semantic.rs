@@ -145,7 +145,8 @@ impl SemanticMirror {
     }
     pub fn take_deck_input(&mut self) -> Option<(u32, std::sync::mpsc::Sender<bool>)> {
         let (token, received, reply) = self.shared.lock().unwrap().deck_input.take()?;
-        if received.elapsed() > std::time::Duration::from_secs(1) {
+        let timeout = if token == cafe_ui::deck::BACK { 3 } else { 1 };
+        if received.elapsed() > std::time::Duration::from_secs(timeout) {
             let _ = reply.send(false);
             return None;
         }
@@ -473,9 +474,7 @@ async fn serve(
                         let mut s=shared.lock().unwrap();let body=s.body(&a.blob_id).map(Vec::from);let (mut result,dispatch)=err(s.authority.action(&mut peer,&a,now,body.as_deref()))?;
                         match dispatch{
                             Some(Dispatch::Deck(token)) => {
-                                if navigation.is_empty() && s.deck_input.is_none() {
-                                    let (tx,rx) = std::sync::mpsc::channel();
-                                    s.deck_input = Some((token,std::time::Instant::now(),tx));
+                                if let Some(rx) = s.queue_deck_input(token, !navigation.is_empty()) {
                                     navigation.push((a.clone(),rx,now));
                                 } else {result=s.authority.finish(&mut peer,&a,false);}
                             },
