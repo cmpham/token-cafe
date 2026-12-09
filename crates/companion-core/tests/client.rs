@@ -1671,3 +1671,91 @@ fn display_stays_awake_for_sixty_minutes() {
     c.tick(3_600_000).unwrap();
     assert!(c.sleeping);
 }
+
+#[test]
+fn deck_swipe_icons_and_stale_touch_roundtrip() {
+    use cafe_ui::deck::{ENTER, ICON_SIZE};
+    let pixels = [0x00, 0xf8].repeat(ICON_SIZE * ICON_SIZE);
+    let digest = companion_core::crypto::hash(&pixels).to_vec();
+    use companion_core::authority::Dispatch;
+    let (mut client, mut host, mut peer) = setup();
+    client.touch(1, 200, 8, 11000, &mut |_| true).unwrap();
+    client.touch(1, 200, 80, 11050, &mut |_| true).unwrap();
+    client.touch(0, 200, 80, 11100, &mut |_| true).unwrap();
+    let enter = actions(&mut client).pop().unwrap();
+    assert_eq!(host.action(&mut peer, &enter, 11100, None).unwrap().1, Some(Dispatch::Deck(ENTER)));
+    let old = host.model.clone();
+    host.model.revision += 1;
+    let page = DeckPage {
+        title: "Recent apps".into(),
+        keys: (10..16).map(|token| DeckKey { token, label: format!("App {token}"), icon: digest.clone() }).collect(),
+        ..Default::default()
+    };
+    host.model.view.deck = Some(page.clone());
+    for e in sync::update(&old, &host.model, &[1; 16], &[2; 16]).unwrap() {
+        let raw = codec::encode(&e).unwrap();
+        assert_eq!(raw, codec::c_roundtrip(&raw).unwrap());
+        client.receive(e, &raw, 11200).unwrap();
+    }
+    let mut frame = vec![0; 480 * 272];
+    let requests: Vec<_> = std::iter::from_fn(|| client.outgoing())
+        .filter_map(|e| match e.payload {
+            Some(Payload::DeckIconGet(get)) => Some(get.sha256),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(requests, vec![digest.clone()]);
+    receive(&mut client, Payload::DeckIcon(DeckIcon { sha256: digest, pixels }), 11201);
+    client.render(&mut frame, 11201);
+    assert_eq!(frame[65 * 480 + 75], 0xff0000);
+    tap(&mut client, 400, 205, 11300);
+    let app = actions(&mut client).pop().unwrap();
+    assert_eq!(app.anchor, Some(15));
+    assert_eq!(host.action(&mut peer, &app, 11330, None).unwrap().1, Some(Dispatch::Deck(15)));
+    assert_eq!(host.action(&mut peer, &app, 11331, None).unwrap().1, None);
+    client.touch(1, 400, 205, 11400, &mut |_| true).unwrap();
+    let old = host.model.clone();
+    host.model.revision += 1;
+    host.model.view.deck = Some(DeckPage {
+        title: "App 15".into(),
+        detail: true,
+        keys: vec![DeckKey { token: 16, label: "Document".into(), icon: vec![] }],
+        ..Default::default()
+    });
+    for e in sync::update(&old, &host.model, &[1; 16], &[2; 16]).unwrap() {
+        let raw = codec::encode(&e).unwrap();
+        client.receive(e, &raw, 11410).unwrap();
+    }
+    client.touch(0, 400, 205, 11420, &mut |_| true).unwrap();
+    assert!(actions(&mut client).is_empty());
+    let stale = Action { id: app.id + 1, ..app };
+    assert_eq!(host.action(&mut peer, &stale, 11500, None).unwrap().0.status, 3);
+    tap(&mut client, 80, 90, 11600);
+    assert_eq!(actions(&mut client)[0].anchor, Some(16));
+    tap(&mut client, 22, 22, 11800);
+    assert_eq!(actions(&mut client)[0].anchor, Some(cafe_ui::deck::BACK));
+}
+
+#[test]
+fn deck_rejects_truncated_or_corrupted_icon() {
+    let pixels = vec![17; cafe_ui::deck::ICON_BYTES];
+    let digest = companion_core::crypto::hash(&pixels).to_vec();
+    for invalid in [pixels[..pixels.len() - 1].to_vec(), vec![18; pixels.len()]] {
+        let (mut client, mut host, _) = setup();
+        let old = host.model.clone();
+        host.model.revision += 1;
+        host.model.view.deck = Some(DeckPage {
+            title: "Recent apps".into(),
+            keys: vec![DeckKey { token: 10, label: "App".into(), icon: digest.clone() }],
+            ..Default::default()
+        });
+        for e in sync::update(&old, &host.model, &[1; 16], &[2; 16]).unwrap() {
+            let raw = codec::encode(&e).unwrap();
+            client.receive(e, &raw, 11200).unwrap();
+        }
+        let reply =
+            sync::envelope(&[1; 16], &[2; 16], Payload::DeckIcon(DeckIcon { sha256: digest.clone(), pixels: invalid }));
+        let raw = codec::encode(&reply).unwrap();
+        assert_eq!(client.receive(reply, &raw, 11201), Err(companion_core::crypto::Error::Invalid));
+    }
+}

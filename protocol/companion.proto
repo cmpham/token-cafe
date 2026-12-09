@@ -24,6 +24,8 @@ message Envelope {
     SnapshotPart snapshot_part = 23;
     SnapshotCommit snapshot_commit = 24;
     BlobCancel blob_cancel = 25;
+    BlobGet deck_icon_get = 26;
+    DeckIcon deck_icon = 27;
   }
 }
 enum Capability {
@@ -179,7 +181,21 @@ enum ReviewKind {
   REVIEW_TASK = 2;
   REVIEW_UNLINKED_PERMISSION = 3;
 }
+// An empty pixels field means this digest is no longer available.
+message DeckIcon { bytes sha256 = 1; bytes pixels = 2; }
+message DeckKey {
+  uint32 token = 1; // opaque Mac-owned action identity
+  string label = 2;
+  bytes icon = 3; // empty, or SHA-256 of the 44x44 little-endian RGB565 icon
+}
+message DeckPage {
+  string title = 1;
+  string notice = 2;
+  bool detail = 3;
+  repeated DeckKey keys = 4;
+}
 message View {
+  DeckPage deck = 17; // present while the screen displays Stream Deck
   bool controller_status_order = 16;
   bool controller_details = 15;
   bool controller_mode = 13;
@@ -229,6 +245,7 @@ enum ActionKind {
   ACTION_CYCLE_PATRONS = 10;
   ACTION_TOGGLE_DESKTOP_APP = 11;
   ACTION_START_VOICE = 12;
+  ACTION_DECK = 14; // anchor = enter, leave, back or displayed key token
   ACTION_SET_CONTROLLER = 13; // anchor = status_order * 16 + details * 8 + enabled * 4 + filter
 
 }

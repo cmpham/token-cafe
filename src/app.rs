@@ -265,6 +265,7 @@ fn approval_sessions<'a>(
 }
 
 struct App {
+    deck: crate::stream_deck::Deck,
     desktop_selection: Option<crate::desktop_selection::DesktopSelection>,
     #[cfg(feature = "bluetooth")]
     companion: Option<token_cafe::companion::Mirror>,
@@ -316,6 +317,7 @@ pub fn run(
     bluetooth: Option<CompanionConfig>,
     patrons: Patrons,
     roster_index: usize,
+    start_in_stream_deck: bool,
 ) -> Result<(), Box<dyn Error>> {
     #[cfg(not(feature = "bluetooth"))]
     if bluetooth.is_some() {
@@ -329,7 +331,10 @@ pub fn run(
     }
     let now = Instant::now();
     let mut app = App {
-        desktop_selection: crate::desktop_selection::DesktopSelection::start().map_err(|e| eprintln!("Desktop selection: {e}")).ok(),
+        deck: crate::stream_deck::Deck::new(),
+        desktop_selection: crate::desktop_selection::DesktopSelection::start()
+            .map_err(|e| eprintln!("Desktop selection: {e}"))
+            .ok(),
         #[cfg(feature = "bluetooth")]
         companion: match bluetooth {
             Some(CompanionConfig::Legacy(key)) => Some(token_cafe::companion::Mirror::start(key)),
@@ -383,6 +388,9 @@ pub fn run(
             }
         },
     };
+    if start_in_stream_deck {
+        app.deck_press(cafe_ui::deck::ENTER);
+    }
     event_loop.run_app(&mut app)?;
     Ok(())
 }
@@ -399,7 +407,21 @@ fn open_session(url: String) {
 }
 
 impl App {
+    fn deck_press(&mut self, token: u32) -> bool {
+        if token == cafe_ui::deck::ENTER {
+            self.scene.review = None;
+            self.scene.controller.enabled = false;
+            self.scene.controller.details = false;
+        }
+        self.deck.press(&mut self.scene.deck, token)
+    }
     fn click(&mut self, x: i32, y: i32) {
+        if let Some(page) = &self.scene.deck {
+            if let Some(token) = page.hit(x, y) {
+                self.deck_press(token);
+            }
+            return;
+        }
         #[cfg(target_os = "macos")]
         if let Some(shown) = &self.shown {
             // Borderless floating windows may receive mouse events without becoming key.
@@ -484,11 +506,15 @@ impl App {
         } else {
             "Token Café — Pin: T"
         };
-        let base = format!(
-            "{status} — Seat {}: {} | P roster · C seat · [ ] character",
-            self.selected_seat + 1,
-            self.scene.patrons.name(self.selected_seat)
-        );
+        let base = if let Some(page) = &self.scene.deck {
+            format!("{status} — Stream Deck — {}", page.title)
+        } else {
+            format!(
+                "{status} — Seat {}: {} | P roster · C seat · [ ] character",
+                self.selected_seat + 1,
+                self.scene.patrons.name(self.selected_seat)
+            )
+        };
         #[cfg(feature = "bluetooth")]
         if let Some(companion) = &self.semantic {
             return format!("{base} — {}", companion.status());
@@ -502,6 +528,12 @@ impl App {
 
     /// Apply what the feeders sent, advance the scene and render it.
     fn step(&mut self) {
+        self.deck.poll(&mut self.scene.deck);
+        #[cfg(feature = "bluetooth")]
+        if let Some((token, reply)) = self.semantic.as_mut().and_then(|s| s.take_deck_input()) {
+            let accepted = self.deck_press(token);
+            let _ = reply.send(accepted);
+        }
         while let Ok(u) = self.rx.try_recv() {
             match u {
                 Update::Sessions(list) => self.provider_sessions = list,
@@ -545,6 +577,16 @@ impl App {
                 0
             };
             for (input, presented) in inputs {
+                if let Some(page) = &self.scene.deck {
+                    if let token_cafe::companion::Input::Tap(x, y) = input
+                        && expected != 0
+                        && presented == Some(expected)
+                        && let Some(token) = page.hit(x, y)
+                    {
+                        self.deck.press(&mut self.scene.deck, token);
+                    }
+                    continue;
+                }
                 input.trace(&self.scene);
                 let url = if let token_cafe::companion::Input::Tap(x, y) = input {
                     if self.scene.review.is_some() {
@@ -676,8 +718,27 @@ impl App {
                 self.scene.controller.status_order = !self.scene.controller.status_order;
             }
             Key::Character("m" | "M") => {
-                self.scene.controller_toggle();
+                if self.scene.deck.is_some() {
+                    self.deck_press(cafe_ui::deck::EXIT);
+                } else if self.scene.controller.enabled && cfg!(target_os = "macos") {
+                    self.deck_press(cafe_ui::deck::ENTER);
+                } else {
+                    self.scene.controller_toggle();
+                }
             }
+            Key::Named(NamedKey::Escape) if self.scene.deck.is_some() => {
+                let key = if self.scene.deck.as_ref().is_some_and(|p| p.detail) {
+                    cafe_ui::deck::BACK
+                } else {
+                    cafe_ui::deck::EXIT
+                };
+                self.deck_press(key);
+            }
+            _ if self.scene.deck.is_some()
+                && !matches!(
+                    key.as_ref(),
+                    Key::Character("q" | "f" | "t" | "1" | "2" | "3" | "4" | "5" | "6") | Key::Named(NamedKey::F11)
+                ) => {}
             Key::Character("p" | "P") => {
                 self.roster_index = ROSTERS
                     .iter()
@@ -803,6 +864,7 @@ impl ApplicationHandler for App {
                         }
                     } else if touch.phase == TouchPhase::Started
                         && self.tap.contact.is_some_and(|(id, _, _, valid)| id == touch.id && valid)
+                        && self.scene.deck.is_none()
                         && point.is_some_and(|(x, y)| self.scene.scrollbar_hit(x, y))
                     {
                         self.touch_scroll = Some(touch.id);
@@ -832,7 +894,9 @@ impl ApplicationHandler for App {
             WindowEvent::Focused(focused) => {
                 self.update_window_appearance(focused);
                 if focused {
-                    if let Some(selection) = &mut self.desktop_selection { selection.focused(); }
+                    if let Some(selection) = &mut self.desktop_selection {
+                        selection.focused();
+                    }
                     return;
                 }
                 self.dragging_scrollbar = false;
@@ -844,7 +908,7 @@ impl ApplicationHandler for App {
                 }
                 self.wheel = Wheel::default();
             }
-            WindowEvent::MouseWheel { delta, .. } => {
+            WindowEvent::MouseWheel { delta, .. } if self.scene.deck.is_none() => {
                 if let (Some((x, y)), Some(s)) = (self.cursor, &self.shown) {
                     let size = s.window.inner_size();
                     if frame_point(x, y, size.width as usize, size.height as usize).is_some_and(|(_, y)| y >= 192) {
@@ -867,7 +931,7 @@ impl ApplicationHandler for App {
                 if let (Some((x, y)), Some(s)) = (self.cursor, &self.shown) {
                     let size = s.window.inner_size();
                     if let Some((x, y)) = frame_point(x, y, size.width as usize, size.height as usize) {
-                        self.dragging_scrollbar = self.scene.scrollbar_hit(x, y);
+                        self.dragging_scrollbar = self.scene.deck.is_none() && self.scene.scrollbar_hit(x, y);
                         self.click(x, y);
                     }
                 }

@@ -15,6 +15,7 @@ pub fn control(payload: &Payload) -> bool {
             | Payload::SnapshotPart(_)
             | Payload::SnapshotCommit(_)
             | Payload::Delta(_)
+            | Payload::DeckIcon(_)
             | Payload::BlobChunk(_)
     )
 }

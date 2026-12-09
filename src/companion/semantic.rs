@@ -143,6 +143,14 @@ impl SemanticMirror {
     pub fn synchronize(&mut self, scene: &mut Scene, broker: Option<&Broker>) {
         self.shared.lock().unwrap().ingest(scene, broker);
     }
+    pub fn take_deck_input(&mut self) -> Option<(u32, std::sync::mpsc::Sender<bool>)> {
+        let (token, received, reply) = self.shared.lock().unwrap().deck_input.take()?;
+        if received.elapsed() > std::time::Duration::from_secs(1) {
+            let _ = reply.send(false);
+            return None;
+        }
+        Some((token, reply))
+    }
     pub fn navigation_input(&mut self) {
         self.shared.lock().unwrap().navigation_input();
     }
@@ -452,12 +460,25 @@ async fn serve(
                         while outstanding.front().is_some_and(|r|*r<=a.revision){outstanding.pop_front();}
                     },
                     Payload::Heartbeat(_)=>(),
+                    Payload::DeckIconGet(b)=>{
+                        if b.sha256.len()!=32 {return Err("Invalid icon digest".into());}
+                        let icon = shared.lock().unwrap().deck_icon(b.sha256);
+                        if bulk.len()>80 {return Err("Too many queued icon requests".into());}
+                        bulk.push_back(env(Payload::DeckIcon(icon)));
+                    },
                     Payload::BlobGet(b)=>{if !blob_queue.is_empty(){return Err("Concurrent blob request".into());}let body=shared.lock().unwrap().body(&b.sha256).map(Vec::from);if let Some(body)=body{for chunk in err(sync::chunks(&body))?{blob_queue.push_back(env(Payload::BlobChunk(chunk)));}}else{err(link.transport.enqueue(&env(Payload::BlobUnavailable(BlobUnavailable{sha256:b.sha256,reason:2}))))?;}},
                     Payload::BlobCancel(b)=>blob_queue.retain(|e|!matches!(&e.payload,Some(Payload::BlobChunk(c)) if c.sha256==b.sha256)),
                     Payload::Action(a)=>{
                         if (1..=6).contains(&a.kind) { shared.lock().unwrap().navigation_input(); }
                         let mut s=shared.lock().unwrap();let body=s.body(&a.blob_id).map(Vec::from);let (mut result,dispatch)=err(s.authority.action(&mut peer,&a,now,body.as_deref()))?;
                         match dispatch{
+                            Some(Dispatch::Deck(token)) => {
+                                if navigation.is_empty() && s.deck_input.is_none() {
+                                    let (tx,rx) = std::sync::mpsc::channel();
+                                    s.deck_input = Some((token,std::time::Instant::now(),tx));
+                                    navigation.push((a.clone(),rx,now));
+                                } else {result=s.authority.finish(&mut peer,&a,false);}
+                            },
                             Some(Dispatch::Decision{session,request,decision})=>{s.keep_terminal(&session);if s.decide(&request,decision){pending.push_back((a.clone(),now));}else{result=s.authority.finish(&mut peer,&a,false);s.keep_terminal(&session);}},
                             Some(Dispatch::App{codex})=>{if navigation.is_empty(){let(tx,rx)=std::sync::mpsc::channel();std::thread::spawn(move||{let ok=super::open_desktop_app(codex);let _=tx.send(ok);});navigation.push((a.clone(),rx,now));}else{result=s.authority.finish(&mut peer,&a,false);}},
                             Some(Dispatch::ToggleApp)=>{if navigation.is_empty(){let(tx,rx)=std::sync::mpsc::channel();std::thread::spawn(move||{let ok=super::keypad_desktop(&["toggle"]);let _=tx.send(ok);});navigation.push((a.clone(),rx,now));}else{result=s.authority.finish(&mut peer,&a,false);}},

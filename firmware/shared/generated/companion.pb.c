@@ -48,6 +48,15 @@ PB_BIND(token_cafe_v2_Session, token_cafe_v2_Session, 2)
 PB_BIND(token_cafe_v2_Request, token_cafe_v2_Request, 2)
 
 
+PB_BIND(token_cafe_v2_DeckIcon, token_cafe_v2_DeckIcon, 2)
+
+
+PB_BIND(token_cafe_v2_DeckKey, token_cafe_v2_DeckKey, AUTO)
+
+
+PB_BIND(token_cafe_v2_DeckPage, token_cafe_v2_DeckPage, 2)
+
+
 PB_BIND(token_cafe_v2_View, token_cafe_v2_View, 2)
 
 

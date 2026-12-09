@@ -9,6 +9,7 @@ pub mod authority;
 pub mod codec;
 pub mod crypto;
 pub mod model;
+pub mod deck;
 
 pub mod transport;
 

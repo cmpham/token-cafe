@@ -104,6 +104,7 @@ impl Local {
         for _ in 0..128 {
             let Some(e) = self.client.outgoing() else { return Ok(dispatches) };
             match e.payload {
+                Some(Payload::DeckIconGet(b)) => self.receive(Payload::DeckIcon(store.deck_icon(b.sha256)), now)?,
                 Some(Payload::BlobGet(b)) => {
                     if let Some(body) = store.body(&b.sha256) {
                         let chunks = sync::chunks(body)?;
@@ -276,7 +277,7 @@ fn run(
                         Dispatch::Voice => super::keypad_desktop(&["voice-focused"]),
                         Dispatch::Desktop(_) => url
                             .is_some_and(|u| Command::new("/usr/bin/open").arg(u).status().is_ok_and(|s| s.success())),
-                        Dispatch::Decision { .. } => false,
+                        Dispatch::Deck(_) | Dispatch::Decision { .. } => false,
                     };
                     let _ = tx.send(ok);
                 });

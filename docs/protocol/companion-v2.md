@@ -587,3 +587,9 @@ approval, transport, heartbeat, animation and sleep deadlines.
 ## Patron appearance synchronization
 
 `View.patron_ids` carries exactly eight seat-based character IDs: 0 for a human, 1–8 for dragons, and 9–16 for Pokémon, in `cafe-ui::patrons::NAMES` order. An absent/empty field retains the legacy human roster. Invalid lengths or unknown IDs reject the model before publication. Desktop startup overrides and live roster/seat shortcuts update this field through snapshots and view deltas; selection and approval identity remain session-based. Board sprite rows use lossless run-length encoding, decoded one row at a time without a frame-sized allocation. Native sprites, cup anchors and renderer code participate in the shared compatibility digest.
+
+### Stream Deck
+
+While Stream Deck is open, the host includes a complete `DeckPage` in `View.deck`. Absence closes it. Each of at most six keys has a Mac-issued token, a label of at most 64 UTF-8 bytes, and either an empty icon or the SHA-256 digest of a 44×44 RGB565 icon. A page can contain a title of up to 64 bytes and a notice of up to 80 bytes. For a missing icon the screen sends a DeckIconGet. The Mac returns 3,872 bytes of little-endian RGB565 pixels in row order on the bulk lane, or an empty image if the icon expired. The client verifies the size and digest before rendering. It caches twelve icons so returning to Recent apps normally needs only the view update.
+
+`ACTION_DECK` uses the anchor for Enter (1), Exit (2), Back to apps (3), or a currently displayed key (10 and up). A navigation-capable peer can enter from an overview. The Mac checks key membership in the current page, then serializes native operations. Command acceptance acknowledges dispatch to the desktop UI. The subsequent page or notice carries the Mac result. The board binds a press to its key token through release. Rebuilding the page issues fresh key tokens, so a stale slot cannot select a replacement app or window.

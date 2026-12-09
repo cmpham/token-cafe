@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 
 let args = CommandLine.arguments
+if args == [args[0], "stream-deck"] { runStreamDeck() }
 if args.count == 2 && args[1] == "toggle" {
     let current = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
     let target = current == claudeBundle ? codexBundle : claudeBundle
@@ -27,7 +28,7 @@ guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processI
       let current = focusedWindow(root), CFEqual(current, window) else { fail("Focus changed") }
 if pins {
     do {
-        try navigatePinned(window: window, root: root, app: app, bundle: bundle, forward: args[2] == "down")
+        try navigatePinned(window: window, root: root, app: app, bundle: bundle, selection: .adjacent(forward: args[2] == "down"))
         exit(0)
     } catch {
         fail("Pinned navigation not confirmed (show the Pinned sidebar section and keep the app focused)")

@@ -4,6 +4,7 @@ extern crate alloc;
 #[rustfmt::skip]
 pub mod assets;
 pub mod approval;
+pub mod deck;
 pub mod controller;
 pub mod controller_design;
 mod controller_font;

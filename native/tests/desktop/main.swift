@@ -43,6 +43,7 @@ import ApplicationServices
     precondition(!pinRowCurrent(bundle: claudeBundle, selected: false, ariaCurrent: "", classes: ["bg-primary-ghost-hover"]))
     precondition(pinRowCurrent(bundle: claudeBundle, selected: false, ariaCurrent: "page", classes: []))
     precondition(isPinnedSessionRow(bundle: codexBundle, classes: ["sidebar-item", "data-[app-action-sidebar-thread-selected=true]:bg-primary-ghost-hover"]))
+    precondition(isPinnedSessionRow(bundle: codexBundle, classes: ["sidebar-item", "data-[app-action-sidebar-thread-selected=true]:bg-secondary-ghost-hover"]))
     precondition(!isPinnedSessionRow(bundle: codexBundle, classes: ["sidebar-item", "group/section-toggle"]))
     precondition(isPinnedSessionRow(bundle: claudeBundle, classes: ["hit-row-main", "ps-[calc(var(--df-row-px)+var(--df-row-indent,0px))]"]))
     precondition(!isPinnedSessionRow(bundle: claudeBundle, classes: ["hit-row-main", "px-[var(--df-row-px)]"]))

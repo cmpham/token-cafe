@@ -24,3 +24,10 @@ token_cafe.v2.Usage.tokens_display max_size:25
 token_cafe.v2.Usage.cost_display max_size:25
 
 token_cafe.v2.View.patron_ids max_size:8
+
+token_cafe.v2.DeckPage.keys max_count:6
+token_cafe.v2.DeckPage.title max_size:65
+token_cafe.v2.DeckPage.notice max_size:81
+token_cafe.v2.DeckKey.label max_size:65
+token_cafe.v2.DeckKey.icon max_size:32
+token_cafe.v2.DeckIcon.pixels max_size:3872

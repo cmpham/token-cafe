@@ -24,7 +24,7 @@ pub fn blob_valid(b: &BlobRef) -> bool {
     b.sha256.len() == 32 && b.byte_length <= 32768
 }
 pub fn validate(model: &Model) -> Result<()> {
-    if model.view.controller_filter > 3 {
+    if model.view.deck.as_ref().is_some_and(|p| !crate::deck::valid(p)) || model.view.controller_filter > 3 {
         return Err(Error::Invalid);
     }
     if cafe_ui::patrons::Patrons::from_ids(&model.view.patron_ids).is_none()

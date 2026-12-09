@@ -11,6 +11,7 @@
 //! Keys: 1-6 window size, f / F11 fullscreen, Esc leave fullscreen/clear selection, Tab next session, Left/Right select patron, Up/Down task page, t toggle always on top, q quit.
 
 mod app;
+mod stream_deck;
 mod desktop_selection;
 
 use std::sync::mpsc::{Sender, channel};
@@ -339,6 +340,7 @@ fn main() {
         },
         patrons,
         roster_index,
+        !demo && stream_deck::bundled_helper().is_some(),
     ) {
         eprintln!("token-cafe: {e}");
         std::process::exit(1);

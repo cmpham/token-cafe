@@ -15,6 +15,8 @@ use std::{
     time::{Duration, Instant},
 };
 pub struct Store {
+    pub icons: companion_core::deck::Icons,
+    pub deck_input: Option<(u32, Instant, std::sync::mpsc::Sender<bool>)>,
     pub keypad_activity: u64,
     pub authority: Authority,
     pub epoch: [u8; 16],
@@ -58,6 +60,8 @@ fn settle(r: &mut Request, outcome: Option<Outcome>) -> bool {
 impl Store {
     pub fn new(epoch: [u8; 16]) -> Self {
         Self {
+            icons: Default::default(),
+            deck_input: None,
             keypad_activity: 0,
             authority: Authority {
                 model: Model { revision: 1, view: View { page: 1, ..Default::default() }, ..Default::default() },
@@ -71,6 +75,10 @@ impl Store {
             last_desktop: None,
             details_deadline: None,
         }
+    }
+    pub fn deck_icon(&self, sha256: Vec<u8>) -> companion_core::wire::DeckIcon {
+        let pixels = self.icons.get(&sha256).unwrap_or_default().to_vec();
+        companion_core::wire::DeckIcon { sha256, pixels }
     }
     pub fn body(&self, sha: &[u8]) -> Option<&[u8]> {
         self.blobs.get(sha).map(|(b, _)| b.as_slice())
@@ -364,6 +372,10 @@ impl Store {
         {
             next.view.task_anchor = 0;
         }
+        next.view.deck = scene.deck.as_ref().map(|p| self.icons.publish(p, old.view.deck.as_ref()));
+        if next.view.deck != old.view.deck {
+            next.view.generation = old.view.generation + 1;
+        }
         if next != old {
             next.revision = old.revision + 1;
             if companion_core::model::validate(&next).is_ok() {
@@ -413,6 +425,7 @@ impl Store {
     }
     fn desktop_view(&self, scene: &Scene) -> View {
         let mut v = self.authority.model.view.clone();
+        v.deck = None; // deck is synchronized independently of session navigation
         v.generation = 0;
         v.origin_device_id.clear();
         v.origin_connection_epoch.clear();

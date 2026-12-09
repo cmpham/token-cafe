@@ -50,7 +50,7 @@ class Host:
  def env(self,field,msg):
   e=pb.Envelope(major=2,connection_epoch=self.epoch,authority_epoch=AUTH);getattr(e,field).CopyFrom(msg);return e
  def fragments(self,e):
-  raw=e.SerializeToString();lane=0 if e.WhichOneof('payload') in ['snapshot_begin','snapshot_part','snapshot_commit','delta','blob_chunk'] else 1
+  raw=e.SerializeToString();lane=0 if e.WhichOneof('payload') in ['snapshot_begin','snapshot_part','snapshot_commit','delta','blob_chunk','deck_icon'] else 1
   self.ids[lane]+=1;mid=self.ids[lane]|lane<<31
   for off in range(0,len(raw),self.cap-36):
    self.tx+=1;counter=struct.pack('<Q',self.tx);plain=struct.pack('<III',mid,len(raw),off)+raw[off:off+self.cap-36]
@@ -124,6 +124,41 @@ def emulator():
    p.terminate()
    try:p.wait(5)
    except subprocess.TimeoutExpired:p.kill();p.wait()
+
+def stream_deck(d):
+ h=Host(d,244)
+ h.snapshot([],pb.View(page=1))
+ for pressed,y in [(1,5),(1,85),(0,85)]:
+  d.request(6,struct.pack('<BHH',pressed,240,y))
+ h.poll()
+ assert (h.actions[-1].kind,h.actions[-1].anchor)==(14,1)
+ pixels=[bytes([i,32])*44**2 for i in range(6)]
+ icons={sha(data):data for data in pixels}
+ apps=pb.DeckPage(title='Recent apps',keys=[
+  pb.DeckKey(token=10+i,label=f'App {i+1}',icon=sha(pixels[i])) for i in range(6)])
+ h.send('delta',pb.Delta(base_revision=1,revision=2,view=pb.View(page=1,deck=apps)))
+ got=h.poll()
+ assert any(e.HasField('applied') for e in got)
+ for _ in range(6):
+  digest=next(e.deck_icon_get.sha256 for e in got if e.HasField('deck_icon_get'))
+  h.send('deck_icon',pb.DeckIcon(sha256=digest,pixels=icons.pop(digest)))
+  got=h.poll()
+ assert not icons and not any(e.HasField('deck_icon_get') for e in got)
+ h.present()
+ h.tap(390,195)
+ assert (h.actions[-1].kind,h.actions[-1].anchor)==(14,15)
+ detail=pb.DeckPage(title='App 6',detail=True,keys=[pb.DeckKey(token=16,label='Window')])
+ h.send('delta',pb.Delta(base_revision=2,revision=3,view=pb.View(page=1,deck=detail)))
+ assert any(e.HasField('applied') for e in h.poll())
+ h.present()
+ h.tap(80,90)
+ assert (h.actions[-1].kind,h.actions[-1].anchor)==(14,16)
+ h.tap(24,22)
+ assert (h.actions[-1].kind,h.actions[-1].anchor)==(14,3)
+ h.send('delta',pb.Delta(base_revision=3,revision=4,view=pb.View(page=1,deck=apps)))
+ got=h.poll()
+ assert any(e.HasField('applied') for e in got) and not any(e.HasField('deck_icon_get') for e in got)
+ print('PASS Stream Deck: edge swipe, six native icon payloads, app selection, window selection and cached return',flush=True)
 
 def extra(d,qmp,p):
  # Wall time is initialized by HelloAck and corrected by authenticated heartbeat.
@@ -199,4 +234,5 @@ if __name__=='__main__':
    # Each run uses a fresh request identity so journal dedup is exercised separately.
    results.append(test(d,qmp,p,cap))
   results.append(extra(d,qmp,p))
+  stream_deck(d)
  (OUT/'results.json').write_text(json.dumps(results,indent=2))

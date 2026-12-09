@@ -67,6 +67,7 @@ pub struct Receipt {
 }
 #[derive(Clone, Debug, PartialEq)]
 enum Target {
+    Deck(u32),
     Controller(cafe_ui::controller::Hit),
     Patron(String),
     Body(String),
@@ -91,6 +92,9 @@ struct Contact {
 pub struct Client {
     pub replica: Replica,
     pub blobs: BlobCache,
+    icons: crate::deck::Icons,
+    fetching_icon: Option<Vec<u8>>,
+    missing_icons: Vec<Vec<u8>>,
     pub scene: Scene,
     pub intents: Intents,
     pub connection: Vec<u8>,
@@ -136,6 +140,9 @@ impl Client {
         let mut c = Self {
             replica: Replica::default(),
             blobs: BlobCache::default(),
+            icons: Default::default(),
+            fetching_icon: None,
+            missing_icons: Vec::new(),
             scene: Scene::new(),
             intents: Intents::default(),
             connection,
@@ -280,6 +287,23 @@ impl Client {
                     self.emit(Payload::Resync(Resync { applied_revision: self.replica.model.revision, reason: 3 }))?;
                 }
             },
+            Payload::DeckIcon(icon) => {
+                if self.fetching_icon.as_ref() != Some(&icon.sha256) {
+                    return Err(Error::Sequence);
+                }
+                self.fetching_icon = None;
+                if icon.pixels.is_empty() {
+                    self.missing_icons.push(icon.sha256);
+                } else {
+                    if icon.pixels.len() != cafe_ui::deck::ICON_BYTES
+                        || crate::crypto::hash(&icon.pixels).as_slice() != icon.sha256
+                    {
+                        return Err(Error::Invalid);
+                    }
+                    self.icons.put(icon.sha256, icon.pixels);
+                }
+                self.sync(now)?;
+            }
             Payload::BlobChunk(b) => {
                 if self.fetching.as_ref() != Some(&b.sha256) {
                     return Err(Error::Sequence);
@@ -397,6 +421,7 @@ impl Client {
         }
         self.scene.controller.details = v.controller_details;
         self.scene.controller.status_order = v.controller_status_order;
+        self.scene.deck = v.deck.as_ref().map(|p| self.icons.render_page(p));
         self.scene.controller.enabled = v.controller_mode;
         self.scene.controller.filter = v.controller_filter;
         self.scene.controller.available = m.sessions.values().map(|s| (s.id.clone(), s.navigation_available)).collect();
@@ -602,6 +627,17 @@ impl Client {
             self.displayed_at = None;
             self.local_review = false;
         }
+        self.missing_icons.retain(|id| v.deck.as_ref().is_some_and(|p| p.keys.iter().any(|k| &k.icon == id)));
+        if self.fetching_icon.is_none()
+            && let Some(key) = v.deck.as_ref().and_then(|p| {
+                p.keys.iter().find(|k| {
+                    !k.icon.is_empty() && self.icons.get(&k.icon).is_none() && !self.missing_icons.contains(&k.icon)
+                })
+            })
+        {
+            self.fetching_icon = Some(key.icon.clone());
+            self.emit(Payload::DeckIconGet(BlobGet { sha256: key.icon.clone() }))?;
+        }
         if self.fetching.is_none()
             && let Some(b) =
                 wanted.filter(|b| self.blobs.peek(&b.sha256).is_none() && self.unavailable.as_ref() != Some(&b.sha256))
@@ -752,6 +788,9 @@ impl Client {
         if !(0..480).contains(&x) || !(0..272).contains(&y) {
             return Target::None;
         }
+        if let Some(page) = &self.scene.deck {
+            return page.hit(x, y).map_or(Target::None, Target::Deck);
+        }
         if self.scene.controller.enabled {
             let hit = self.scene.controller_hit(x, y);
             return if hit == cafe_ui::controller::Hit::None { Target::None } else { Target::Controller(hit) };
@@ -838,6 +877,9 @@ impl Client {
             && self.replica.model.sessions.values().any(|s| self.needs_attention(s))
     }
     fn approval_button_target(&self, now: u64, releasing: bool) -> Target {
+        if self.scene.deck.is_some() {
+            return Target::None;
+        }
         if !self.connected || !self.replica.ready || self.sleeping || self.contact.is_some() {
             return Target::None;
         }
@@ -1108,6 +1150,9 @@ impl Client {
             return Ok(());
         }
         let v = self.view();
+        if v.deck.is_some() && !matches!(command, 6..=8) {
+            return Ok(());
+        }
         if v.controller_mode && !matches!(command, 6..=8) {
             use cafe_ui::controller::Hit;
             match command {
@@ -1293,6 +1338,17 @@ impl Client {
             return Ok(());
         }
         let Some(c) = self.contact.take() else { return Ok(()) };
+        // A deliberate downward edge swipe enters the deck from either overview.
+        if self.scene.deck.is_none()
+            && self.scene.review.is_none()
+            && c.y <= 20
+            && y - c.y >= 55
+            && (x - c.x).abs() < 45
+            && now.saturating_sub(c.down) <= 900
+        {
+            self.last_tap = None;
+            return self.activate(Target::Deck(cafe_ui::deck::ENTER), false, false, now, persist);
+        }
         if c.cancelled
             || now.saturating_sub(c.down) > 800
             || (x - c.x).abs() > 12
@@ -1325,6 +1381,9 @@ impl Client {
         }
         let view_request = matches!(target, Target::ViewRequest(_));
         match target {
+            Target::Deck(key) => {
+                self.issue(Action { kind: 14, anchor: Some(key), ..Default::default() }, now)?;
+            }
             Target::Controller(hit) => {
                 self.controller_input(hit, now)?;
             }

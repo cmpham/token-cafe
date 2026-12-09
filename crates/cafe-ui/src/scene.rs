@@ -259,6 +259,7 @@ impl Particle {
 }
 
 pub struct Scene {
+    pub deck: Option<crate::deck::Page>,
     pub controller: crate::controller::Controller,
     pub patrons: crate::patrons::Patrons,
     #[cfg(feature = "std")]
@@ -526,6 +527,7 @@ fn task_pages(text: &str) -> TaskPages {
 impl Scene {
     pub fn new() -> Self {
         Scene {
+            deck: None,
             controller: Default::default(),
             external_seats: None,
             patrons: crate::patrons::Patrons::default(),
@@ -1943,6 +1945,10 @@ impl Scene {
 
     /// Draw the café as of the last tick, with the clocks at local time `now`.
     pub fn render(&self, fb: &mut [u32], now: NaiveTime) {
+        if let Some(deck) = &self.deck {
+            deck.render(fb);
+            return;
+        }
         if self.controller.enabled && self.review.is_none() {
             self.draw_controller(fb);
             return;

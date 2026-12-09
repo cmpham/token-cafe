@@ -9,6 +9,7 @@ fn main() {
         "review.rs",
         "text.rs",
         "controller.rs",
+        "deck.rs",
         "controller_font.rs",
         "controller_design.rs",
     ] {

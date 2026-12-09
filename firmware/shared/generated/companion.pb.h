@@ -118,6 +118,7 @@ typedef enum _token_cafe_v2_ActionKind {
     token_cafe_v2_ActionKind_ACTION_CYCLE_PATRONS = 10,
     token_cafe_v2_ActionKind_ACTION_TOGGLE_DESKTOP_APP = 11,
     token_cafe_v2_ActionKind_ACTION_START_VOICE = 12,
+    token_cafe_v2_ActionKind_ACTION_DECK = 14, /* anchor = enter, leave, back or displayed key token */
     token_cafe_v2_ActionKind_ACTION_SET_CONTROLLER = 13 /* anchor = status_order * 16 + details * 8 + enabled * 4 + filter */
 } token_cafe_v2_ActionKind;
 
@@ -261,6 +262,29 @@ typedef struct _token_cafe_v2_SnapshotPart {
     token_cafe_v2_Session sessions[2]; /* at most two */
 } token_cafe_v2_SnapshotPart;
 
+typedef PB_BYTES_ARRAY_T(32) token_cafe_v2_DeckIcon_sha256_t;
+typedef PB_BYTES_ARRAY_T(3872) token_cafe_v2_DeckIcon_pixels_t;
+/* An empty pixels field means this digest is no longer available. */
+typedef struct _token_cafe_v2_DeckIcon {
+    token_cafe_v2_DeckIcon_sha256_t sha256;
+    token_cafe_v2_DeckIcon_pixels_t pixels;
+} token_cafe_v2_DeckIcon;
+
+typedef PB_BYTES_ARRAY_T(32) token_cafe_v2_DeckKey_icon_t;
+typedef struct _token_cafe_v2_DeckKey {
+    uint32_t token; /* opaque Mac-owned action identity */
+    char label[65];
+    token_cafe_v2_DeckKey_icon_t icon; /* empty, or SHA-256 of the 44x44 little-endian RGB565 icon */
+} token_cafe_v2_DeckKey;
+
+typedef struct _token_cafe_v2_DeckPage {
+    char title[65];
+    char notice[81];
+    bool detail;
+    pb_size_t keys_count;
+    token_cafe_v2_DeckKey keys[6];
+} token_cafe_v2_DeckPage;
+
 typedef PB_BYTES_ARRAY_T(16) token_cafe_v2_View_origin_connection_epoch_t;
 typedef PB_BYTES_ARRAY_T(8) token_cafe_v2_View_patron_ids_t;
 typedef struct _token_cafe_v2_View {
@@ -281,6 +305,8 @@ typedef struct _token_cafe_v2_View {
     uint32_t controller_filter; /* 0 all, 1 Claude, 2 Codex, 3 needs input */
     bool controller_details;
     bool controller_status_order;
+    bool has_deck;
+    token_cafe_v2_DeckPage deck; /* present while the screen displays Stream Deck */
 } token_cafe_v2_View;
 
 typedef struct _token_cafe_v2_Usage {
@@ -391,6 +417,8 @@ typedef struct _token_cafe_v2_Envelope {
         token_cafe_v2_SnapshotPart snapshot_part;
         token_cafe_v2_SnapshotCommit snapshot_commit;
         token_cafe_v2_BlobCancel blob_cancel;
+        token_cafe_v2_BlobGet deck_icon_get;
+        token_cafe_v2_DeckIcon deck_icon;
     } payload;
 } token_cafe_v2_Envelope;
 
@@ -445,8 +473,8 @@ extern "C" {
 #define _token_cafe_v2_BlobUnavailableReason_ARRAYSIZE ((token_cafe_v2_BlobUnavailableReason)(token_cafe_v2_BlobUnavailableReason_BLOB_REASON_LIMIT+1))
 
 #define _token_cafe_v2_ActionKind_MIN token_cafe_v2_ActionKind_ACTION_UNSPECIFIED
-#define _token_cafe_v2_ActionKind_MAX token_cafe_v2_ActionKind_ACTION_SET_CONTROLLER
-#define _token_cafe_v2_ActionKind_ARRAYSIZE ((token_cafe_v2_ActionKind)(token_cafe_v2_ActionKind_ACTION_SET_CONTROLLER+1))
+#define _token_cafe_v2_ActionKind_MAX token_cafe_v2_ActionKind_ACTION_DECK
+#define _token_cafe_v2_ActionKind_ARRAYSIZE ((token_cafe_v2_ActionKind)(token_cafe_v2_ActionKind_ACTION_DECK+1))
 
 #define _token_cafe_v2_ResultStatus_MIN token_cafe_v2_ResultStatus_RESULT_UNSPECIFIED
 #define _token_cafe_v2_ResultStatus_MAX token_cafe_v2_ResultStatus_RESULT_UNKNOWN
@@ -482,6 +510,9 @@ extern "C" {
 #define token_cafe_v2_Request_allowed_decisions_ENUMTYPE token_cafe_v2_Decision
 #define token_cafe_v2_Request_delivered_decision_ENUMTYPE token_cafe_v2_Decision
 
+
+
+
 #define token_cafe_v2_View_page_ENUMTYPE token_cafe_v2_Page
 #define token_cafe_v2_View_review_kind_ENUMTYPE token_cafe_v2_ReviewKind
 
@@ -514,7 +545,10 @@ extern "C" {
 #define token_cafe_v2_BlobRef_init_default       {{0, {0}}, 0}
 #define token_cafe_v2_Session_init_default       {"", _token_cafe_v2_Provider_MIN, "", _token_cafe_v2_SessionStatus_MIN, _token_cafe_v2_WaitingReason_MIN, 0, 0, 0, false, token_cafe_v2_BlobRef_init_default, 0, 0, false, token_cafe_v2_Request_init_default, false, "", false, 0, "", false, token_cafe_v2_BlobRef_init_default, 0}
 #define token_cafe_v2_Request_init_default       {"", {0, {0}}, "", false, token_cafe_v2_BlobRef_init_default, _token_cafe_v2_RequestState_MIN, 0, {_token_cafe_v2_Decision_MIN, _token_cafe_v2_Decision_MIN, _token_cafe_v2_Decision_MIN, _token_cafe_v2_Decision_MIN}, "", _token_cafe_v2_Decision_MIN, ""}
-#define token_cafe_v2_View_init_default          {"", _token_cafe_v2_Page_MIN, 0, "", 0, 0, "", 0, {0, {0}}, _token_cafe_v2_ReviewKind_MIN, false, token_cafe_v2_BlobRef_init_default, {0, {0}}, 0, 0, 0, 0}
+#define token_cafe_v2_DeckIcon_init_default      {{0, {0}}, {0, {0}}}
+#define token_cafe_v2_DeckKey_init_default       {0, "", {0, {0}}}
+#define token_cafe_v2_DeckPage_init_default      {"", "", 0, 0, {token_cafe_v2_DeckKey_init_default, token_cafe_v2_DeckKey_init_default, token_cafe_v2_DeckKey_init_default, token_cafe_v2_DeckKey_init_default, token_cafe_v2_DeckKey_init_default, token_cafe_v2_DeckKey_init_default}}
+#define token_cafe_v2_View_init_default          {"", _token_cafe_v2_Page_MIN, 0, "", 0, 0, "", 0, {0, {0}}, _token_cafe_v2_ReviewKind_MIN, false, token_cafe_v2_BlobRef_init_default, {0, {0}}, 0, 0, 0, 0, false, token_cafe_v2_DeckPage_init_default}
 #define token_cafe_v2_Usage_init_default         {"", ""}
 #define token_cafe_v2_BlobGet_init_default       {{0, {0}}}
 #define token_cafe_v2_BlobCancel_init_default    {{0, {0}}}
@@ -536,7 +570,10 @@ extern "C" {
 #define token_cafe_v2_BlobRef_init_zero          {{0, {0}}, 0}
 #define token_cafe_v2_Session_init_zero          {"", _token_cafe_v2_Provider_MIN, "", _token_cafe_v2_SessionStatus_MIN, _token_cafe_v2_WaitingReason_MIN, 0, 0, 0, false, token_cafe_v2_BlobRef_init_zero, 0, 0, false, token_cafe_v2_Request_init_zero, false, "", false, 0, "", false, token_cafe_v2_BlobRef_init_zero, 0}
 #define token_cafe_v2_Request_init_zero          {"", {0, {0}}, "", false, token_cafe_v2_BlobRef_init_zero, _token_cafe_v2_RequestState_MIN, 0, {_token_cafe_v2_Decision_MIN, _token_cafe_v2_Decision_MIN, _token_cafe_v2_Decision_MIN, _token_cafe_v2_Decision_MIN}, "", _token_cafe_v2_Decision_MIN, ""}
-#define token_cafe_v2_View_init_zero             {"", _token_cafe_v2_Page_MIN, 0, "", 0, 0, "", 0, {0, {0}}, _token_cafe_v2_ReviewKind_MIN, false, token_cafe_v2_BlobRef_init_zero, {0, {0}}, 0, 0, 0, 0}
+#define token_cafe_v2_DeckIcon_init_zero         {{0, {0}}, {0, {0}}}
+#define token_cafe_v2_DeckKey_init_zero          {0, "", {0, {0}}}
+#define token_cafe_v2_DeckPage_init_zero         {"", "", 0, 0, {token_cafe_v2_DeckKey_init_zero, token_cafe_v2_DeckKey_init_zero, token_cafe_v2_DeckKey_init_zero, token_cafe_v2_DeckKey_init_zero, token_cafe_v2_DeckKey_init_zero, token_cafe_v2_DeckKey_init_zero}}
+#define token_cafe_v2_View_init_zero             {"", _token_cafe_v2_Page_MIN, 0, "", 0, 0, "", 0, {0, {0}}, _token_cafe_v2_ReviewKind_MIN, false, token_cafe_v2_BlobRef_init_zero, {0, {0}}, 0, 0, 0, 0, false, token_cafe_v2_DeckPage_init_zero}
 #define token_cafe_v2_Usage_init_zero            {"", ""}
 #define token_cafe_v2_BlobGet_init_zero          {{0, {0}}}
 #define token_cafe_v2_BlobCancel_init_zero       {{0, {0}}}
@@ -607,6 +644,15 @@ extern "C" {
 #define token_cafe_v2_SnapshotPart_revision_tag  1
 #define token_cafe_v2_SnapshotPart_index_tag     2
 #define token_cafe_v2_SnapshotPart_sessions_tag  3
+#define token_cafe_v2_DeckIcon_sha256_tag        1
+#define token_cafe_v2_DeckIcon_pixels_tag        2
+#define token_cafe_v2_DeckKey_token_tag          1
+#define token_cafe_v2_DeckKey_label_tag          2
+#define token_cafe_v2_DeckKey_icon_tag           3
+#define token_cafe_v2_DeckPage_title_tag         1
+#define token_cafe_v2_DeckPage_notice_tag        2
+#define token_cafe_v2_DeckPage_detail_tag        3
+#define token_cafe_v2_DeckPage_keys_tag          4
 #define token_cafe_v2_View_selected_session_id_tag 1
 #define token_cafe_v2_View_page_tag              2
 #define token_cafe_v2_View_task_anchor_tag       3
@@ -623,6 +669,7 @@ extern "C" {
 #define token_cafe_v2_View_controller_filter_tag 14
 #define token_cafe_v2_View_controller_details_tag 15
 #define token_cafe_v2_View_controller_status_order_tag 16
+#define token_cafe_v2_View_deck_tag              17
 #define token_cafe_v2_Usage_tokens_display_tag   1
 #define token_cafe_v2_Usage_cost_display_tag     2
 #define token_cafe_v2_SnapshotBegin_revision_tag 1
@@ -681,6 +728,8 @@ extern "C" {
 #define token_cafe_v2_Envelope_snapshot_part_tag 23
 #define token_cafe_v2_Envelope_snapshot_commit_tag 24
 #define token_cafe_v2_Envelope_blob_cancel_tag   25
+#define token_cafe_v2_Envelope_deck_icon_get_tag 26
+#define token_cafe_v2_Envelope_deck_icon_tag     27
 
 /* Struct field encoding specification for nanopb */
 #define token_cafe_v2_Envelope_FIELDLIST(X, a) \
@@ -702,7 +751,9 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (payload,action,payload.action),  21) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (payload,action_result,payload.action_result),  22) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (payload,snapshot_part,payload.snapshot_part),  23) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (payload,snapshot_commit,payload.snapshot_commit),  24) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (payload,blob_cancel,payload.blob_cancel),  25)
+X(a, STATIC,   ONEOF,    MESSAGE,  (payload,blob_cancel,payload.blob_cancel),  25) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (payload,deck_icon_get,payload.deck_icon_get),  26) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (payload,deck_icon,payload.deck_icon),  27)
 #define token_cafe_v2_Envelope_CALLBACK NULL
 #define token_cafe_v2_Envelope_DEFAULT NULL
 #define token_cafe_v2_Envelope_payload_hello_MSGTYPE token_cafe_v2_Hello
@@ -721,6 +772,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (payload,blob_cancel,payload.blob_cancel),  2
 #define token_cafe_v2_Envelope_payload_snapshot_part_MSGTYPE token_cafe_v2_SnapshotPart
 #define token_cafe_v2_Envelope_payload_snapshot_commit_MSGTYPE token_cafe_v2_SnapshotCommit
 #define token_cafe_v2_Envelope_payload_blob_cancel_MSGTYPE token_cafe_v2_BlobCancel
+#define token_cafe_v2_Envelope_payload_deck_icon_get_MSGTYPE token_cafe_v2_BlobGet
+#define token_cafe_v2_Envelope_payload_deck_icon_MSGTYPE token_cafe_v2_DeckIcon
 
 #define token_cafe_v2_Hello_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, STRING,   device_id,         1) \
@@ -857,6 +910,28 @@ X(a, STATIC,   SINGULAR, STRING,   tool_name,         9)
 #define token_cafe_v2_Request_DEFAULT NULL
 #define token_cafe_v2_Request_body_blob_MSGTYPE token_cafe_v2_BlobRef
 
+#define token_cafe_v2_DeckIcon_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, BYTES,    sha256,            1) \
+X(a, STATIC,   SINGULAR, BYTES,    pixels,            2)
+#define token_cafe_v2_DeckIcon_CALLBACK NULL
+#define token_cafe_v2_DeckIcon_DEFAULT NULL
+
+#define token_cafe_v2_DeckKey_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UINT32,   token,             1) \
+X(a, STATIC,   SINGULAR, STRING,   label,             2) \
+X(a, STATIC,   SINGULAR, BYTES,    icon,              3)
+#define token_cafe_v2_DeckKey_CALLBACK NULL
+#define token_cafe_v2_DeckKey_DEFAULT NULL
+
+#define token_cafe_v2_DeckPage_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, STRING,   title,             1) \
+X(a, STATIC,   SINGULAR, STRING,   notice,            2) \
+X(a, STATIC,   SINGULAR, BOOL,     detail,            3) \
+X(a, STATIC,   REPEATED, MESSAGE,  keys,              4)
+#define token_cafe_v2_DeckPage_CALLBACK NULL
+#define token_cafe_v2_DeckPage_DEFAULT NULL
+#define token_cafe_v2_DeckPage_keys_MSGTYPE token_cafe_v2_DeckKey
+
 #define token_cafe_v2_View_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, STRING,   selected_session_id,   1) \
 X(a, STATIC,   SINGULAR, UENUM,    page,              2) \
@@ -873,10 +948,12 @@ X(a, STATIC,   SINGULAR, BYTES,    patron_ids,       12) \
 X(a, STATIC,   SINGULAR, BOOL,     controller_mode,  13) \
 X(a, STATIC,   SINGULAR, UINT32,   controller_filter,  14) \
 X(a, STATIC,   SINGULAR, BOOL,     controller_details,  15) \
-X(a, STATIC,   SINGULAR, BOOL,     controller_status_order,  16)
+X(a, STATIC,   SINGULAR, BOOL,     controller_status_order,  16) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  deck,             17)
 #define token_cafe_v2_View_CALLBACK NULL
 #define token_cafe_v2_View_DEFAULT NULL
 #define token_cafe_v2_View_review_blob_MSGTYPE token_cafe_v2_BlobRef
+#define token_cafe_v2_View_deck_MSGTYPE token_cafe_v2_DeckPage
 
 #define token_cafe_v2_Usage_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, STRING,   tokens_display,    1) \
@@ -947,6 +1024,9 @@ extern const pb_msgdesc_t token_cafe_v2_Delta_msg;
 extern const pb_msgdesc_t token_cafe_v2_BlobRef_msg;
 extern const pb_msgdesc_t token_cafe_v2_Session_msg;
 extern const pb_msgdesc_t token_cafe_v2_Request_msg;
+extern const pb_msgdesc_t token_cafe_v2_DeckIcon_msg;
+extern const pb_msgdesc_t token_cafe_v2_DeckKey_msg;
+extern const pb_msgdesc_t token_cafe_v2_DeckPage_msg;
 extern const pb_msgdesc_t token_cafe_v2_View_msg;
 extern const pb_msgdesc_t token_cafe_v2_Usage_msg;
 extern const pb_msgdesc_t token_cafe_v2_BlobGet_msg;
@@ -971,6 +1051,9 @@ extern const pb_msgdesc_t token_cafe_v2_ActionResult_msg;
 #define token_cafe_v2_BlobRef_fields &token_cafe_v2_BlobRef_msg
 #define token_cafe_v2_Session_fields &token_cafe_v2_Session_msg
 #define token_cafe_v2_Request_fields &token_cafe_v2_Request_msg
+#define token_cafe_v2_DeckIcon_fields &token_cafe_v2_DeckIcon_msg
+#define token_cafe_v2_DeckKey_fields &token_cafe_v2_DeckKey_msg
+#define token_cafe_v2_DeckPage_fields &token_cafe_v2_DeckPage_msg
 #define token_cafe_v2_View_fields &token_cafe_v2_View_msg
 #define token_cafe_v2_Usage_fields &token_cafe_v2_Usage_msg
 #define token_cafe_v2_BlobGet_fields &token_cafe_v2_BlobGet_msg
@@ -990,8 +1073,11 @@ extern const pb_msgdesc_t token_cafe_v2_ActionResult_msg;
 #define token_cafe_v2_BlobGet_size               34
 #define token_cafe_v2_BlobRef_size               40
 #define token_cafe_v2_BlobUnavailable_size       36
-#define token_cafe_v2_Delta_size                 4886
-#define token_cafe_v2_Envelope_size              4932
+#define token_cafe_v2_DeckIcon_size              3909
+#define token_cafe_v2_DeckKey_size               106
+#define token_cafe_v2_DeckPage_size              798
+#define token_cafe_v2_Delta_size                 5688
+#define token_cafe_v2_Envelope_size              5734
 #define token_cafe_v2_Heartbeat_size             39
 #define token_cafe_v2_HelloAck_size              102
 #define token_cafe_v2_Hello_size                 152
@@ -999,11 +1085,11 @@ extern const pb_msgdesc_t token_cafe_v2_ActionResult_msg;
 #define token_cafe_v2_Request_size               804
 #define token_cafe_v2_Resync_size                13
 #define token_cafe_v2_Session_size               1649
-#define token_cafe_v2_SnapshotBegin_size         529
+#define token_cafe_v2_SnapshotBegin_size         1331
 #define token_cafe_v2_SnapshotCommit_size        51
 #define token_cafe_v2_SnapshotPart_size          3321
 #define token_cafe_v2_Usage_size                 52
-#define token_cafe_v2_View_size                  449
+#define token_cafe_v2_View_size                  1251
 
 #ifdef __cplusplus
 } /* extern "C" */

@@ -8,6 +8,7 @@ use alloc::{collections::VecDeque, string::String, vec::Vec};
 use prost::Message;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Dispatch {
+    Deck(u32),
     Desktop(String),
     App { codex: bool },
     ToggleApp,
@@ -79,7 +80,7 @@ impl Authority {
         let mut status = 1;
         let mut reason = 0;
         let mut dispatch = None;
-        if a.observed_revision > self.model.revision || !(1..=13).contains(&a.kind) {
+        if a.observed_revision > self.model.revision || !(1..=14).contains(&a.kind) {
             status = 3;
             reason = 7;
         } else {
@@ -186,6 +187,21 @@ impl Authority {
                             11 => Dispatch::ToggleApp,
                             _ => Dispatch::App { codex: a.kind == 9 },
                         });
+                    }
+                }
+                14 => {
+                    use cafe_ui::deck::{BACK, ENTER, EXIT};
+                    let v = &self.model.view;
+                    let allowed = a.anchor.is_some_and(|key| match &v.deck {
+                        None => key == ENTER && v.page == 1,
+                        Some(p) => key == EXIT || (key == BACK && p.detail) || p.keys.iter().any(|k| k.token == key),
+                    });
+                    if peer.can_navigate && allowed {
+                        status = 2;
+                        dispatch = a.anchor.map(Dispatch::Deck);
+                    } else {
+                        status = 3;
+                        reason = 4;
                     }
                 }
                 13 => {
@@ -327,14 +343,14 @@ impl Authority {
             a.id,
             if delivered {
                 1
-            } else if matches!(a.kind, 6 | 8 | 9 | 11 | 12) {
+            } else if matches!(a.kind, 6 | 8 | 9 | 11 | 12 | 14) {
                 3
             } else {
                 4
             },
             if delivered {
                 0
-            } else if matches!(a.kind, 6 | 8 | 9 | 11 | 12) {
+            } else if matches!(a.kind, 6 | 8 | 9 | 11 | 12 | 14) {
                 9
             } else {
                 11

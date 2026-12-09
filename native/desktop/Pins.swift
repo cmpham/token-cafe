@@ -144,7 +144,7 @@ func pinRowCurrent(bundle: String, selected: Bool, ariaCurrent: String, classes:
 func isPinnedSessionRow(bundle: String, classes: [String]) -> Bool {
     if bundle == codexBundle {
         return classes.contains("sidebar-item") &&
-            classes.contains("data-[app-action-sidebar-thread-selected=true]:bg-primary-ghost-hover")
+            classes.contains { $0.hasPrefix("data-[app-action-sidebar-thread-selected=true]:bg-") }
     }
     return bundle == claudeBundle && classes.contains("hit-row-main") &&
         classes.contains("ps-[calc(var(--df-row-px)+var(--df-row-indent,0px))]")
@@ -214,7 +214,16 @@ func pinIdentity(_ control: AXUIElement, bundle: String) -> String {
     }
     return "title:" + pinName(control)
 }
-func pinnedControls(window: AXUIElement, bundle: String) throws -> PinnedControls {
+func pinControlCurrent(_ control: AXUIElement, bundle: String) -> Bool {
+    var row = control
+    if bundle == codexBundle, let parent = axParent(control), isPinnedSessionRow(bundle: bundle, classes: domClasses(parent)) {
+        row = parent
+    }
+    return pinRowCurrent(bundle: bundle, selected: (attribute(row, kAXSelectedAttribute) as? Bool) == true,
+                         ariaCurrent: string(row, "AXARIACurrent"), classes: domClasses(row))
+}
+
+func pinnedControls(window: AXUIElement, bundle: String, expandSection: Bool = false) throws -> PinnedControls {
     var budget = 512, urls: [String] = [], pageTitles: [String] = [], webAreas: [AXUIElement] = []
     guard let sidebar = try pinContainers(window, budget: &budget, visit: { element in
         if string(element, kAXRoleAttribute) == "AXWebArea" {
@@ -228,6 +237,12 @@ func pinnedControls(window: AXUIElement, bundle: String) throws -> PinnedControl
         ["AXHeading", "AXButton"].contains(string(element, kAXRoleAttribute)) && pinName(element) == "Pinned"
     }), let parent = axParent(header),
           let section = bundle == claudeBundle ? axParent(parent) : parent else { throw PinError.unavailable }
+    if expandSection, string(header, kAXRoleAttribute) == "AXButton",
+       (attribute(header, kAXExpandedAttribute) as? Bool) == false {
+        guard AXUIElementPerformAction(header, kAXPressAction as CFString) == .success else { throw PinError.unavailable }
+        pauseForAppUpdate()
+        return try pinnedControls(window: window, bundle: bundle)
+    }
     var controls: [AXUIElement] = []
     budget = 512
     _ = try pinContainers(section, budget: &budget, visit: { element in
@@ -237,14 +252,19 @@ func pinnedControls(window: AXUIElement, bundle: String) throws -> PinnedControl
            !CFEqual(element, header), axParent(element).map({ !CFEqual($0, header) }) == true,
            isPinnedSessionRow(bundle: bundle, classes: classes) {
             controls.append(element)
+        } else if bundle == codexBundle, string(element, kAXRoleAttribute) == "AXGroup",
+                  isPinnedSessionRow(bundle: bundle, classes: classes),
+                  let button = elements(element).first(where: {
+                      string($0, kAXRoleAttribute) == "AXButton" && domClasses($0).contains("before:sidebar-item")
+                  }) {
+            controls.append(button)
         }
         return false
     })
     guard controls.count <= 128 else { throw PinError.limit }
     controls = orderedPins(controls)
     let rows = controls.map { element in
-        let current = pinRowCurrent(bundle: bundle, selected: (attribute(element, kAXSelectedAttribute) as? Bool) == true,
-                                    ariaCurrent: string(element, "AXARIACurrent"), classes: domClasses(element))
+        let current = pinControlCurrent(element, bundle: bundle)
         let title = pinSessionName(element, bundle: bundle)
         return PinRow(title: title, current: current || pageTitles.contains { pinPageTitleMatches($0, row: title) })
     }
@@ -252,8 +272,13 @@ func pinnedControls(window: AXUIElement, bundle: String) throws -> PinnedControl
                           identities: controls.map { pinIdentity($0, bundle: bundle) }, context: pinPageContext(webAreas, bundle: bundle))
 }
 
+enum PinSelection {
+    case adjacent(forward: Bool)
+    case named(control: AXUIElement, title: String)
+}
+
 func navigatePinned(window: AXUIElement, root: AXUIElement, app: NSRunningApplication,
-                    bundle: String, forward: Bool) throws {
+                    bundle: String, selection: PinSelection) throws {
     let started = Date()
     let before = try pinnedControls(window: window, bundle: bundle)
     let defaults = UserDefaults(suiteName: "local.token-cafe.desktop.pins")
@@ -264,7 +289,7 @@ func navigatePinned(window: AXUIElement, root: AXUIElement, app: NSRunningApplic
        cursor.matches(process: app.processIdentifier, rows: before.identities, urls: before.context) {
         current = [cursor.index]
         source = "cursor"
-    } else if current.isEmpty && bundle == claudeBundle {
+    } else if case .adjacent = selection, current.isEmpty && bundle == claudeBundle {
         // Only cold/manual navigation needs the optional metadata fallback.
         let directory = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Claude/claude-code-sessions")
@@ -272,13 +297,22 @@ func navigatePinned(window: AXUIElement, root: AXUIElement, app: NSRunningApplic
         current = candidates.indices.filter { candidates[$0].1 }
         source = "metadata"
     }
-    let targetIndex = try pinnedDestination(count: before.rows.count, current: current, forward: forward)
-    if before.rows.count == 1 && !current.isEmpty { return }
+    let targetIndex: Int
+    switch selection {
+    case .adjacent(let forward):
+        targetIndex = try pinnedDestination(count: before.rows.count, current: current, forward: forward)
+    case .named(let control, let title):
+        guard let index = before.controls.indices.first(where: {
+            CFEqual(before.controls[$0], control) && before.rows[$0].title == title
+        }) else { throw PinError.unavailable }
+        targetIndex = index
+    }
     func stillFocused() -> Bool {
         NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier &&
             focusedWindow(root).map({ CFEqual($0, window) }) == true
     }
     guard stillFocused() else { throw PinError.unavailable }
+    if current == [targetIndex] { return }
     func validTarget() -> Bool {
         stillFocused() && pinPageContext(before.webAreas, bundle: bundle) == before.context &&
             orderedPins(before.controls).map { pinIdentity($0, bundle: bundle) } == before.identities &&
@@ -307,7 +341,8 @@ func navigatePinned(window: AXUIElement, root: AXUIElement, app: NSRunningApplic
         let context = pinPageContext(before.webAreas, bundle: bundle)
         let titles = before.webAreas.map(pinName)
         let exactTarget = titles.contains { pinPageTitleMatches($0, row: before.rows[targetIndex].title) }
-        if context != before.context && (bundle == claudeBundle || exactTarget) {
+        if pinControlCurrent(before.controls[targetIndex], bundle: bundle) ||
+            (context != before.context && (bundle == claudeBundle || exactTarget)) {
             if bundle == claudeBundle {
                 if candidateContext != context {
                     candidateContext = context

@@ -10,7 +10,7 @@ The controller shows six sessions per page in a two-column, three-row grid. Tile
 
 Tap a tile once to request that exact desktop session. The overview remains visible. Sessions without a known target say “Details only.” Desktop navigation is currently macOS-only. The desktop uses its existing identified session URL targets; no project-path guesses are allowed.
 
-The header switches back to Café and filters All / Claude / Codex / Needs you. Press M in the desktop window to switch modes. Controller uses antialiased DejaVu Sans; the café retains its pixel font. The café artwork contains no Controller label or hidden touch target. Mode and filter replicate through the Mac authority to connected devices. Filter changes preselect an eligible visible session without opening it.
+The header switches back to Café and filters All / Claude / Codex / Needs you. On the Mac, M cycles Café, Controller and Stream Deck. Swipe down from the top edge of either overview to enter [Stream Deck](../README.md#stream-deck-on-macos) on the board. Controller uses antialiased DejaVu Sans; the café retains its pixel font. The café artwork contains no Controller label or hidden touch target. Mode and filter replicate through the Mac authority to connected devices. Filter changes preselect an eligible visible session without opening it.
 
 The footer keeps global attention/working counts and explicit page navigation. Page buttons clamp at the first/last page. Details displays status and bounded task text; it closes after 30 seconds. The selected session remains in Needs you after resolution until the cursor moves. Selection follows session IDs, rather than screen coordinates or desktop focus.
 
