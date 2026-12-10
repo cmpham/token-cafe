@@ -182,7 +182,7 @@ private final class StreamDeck {
     let hasPins = id == codexBundle || id == claudeBundle
     let listingPins = hasPins && !showWindows
     if listingPins {
-      detail.title = clipped("\(app.localizedName ?? "App") · Pinned", 64)
+      detail.title = clipped("\(app.localizedName ?? "App") / Pinned", 64)
       let root = AXUIElementCreateApplication(app.processIdentifier)
       AXUIElementSetMessagingTimeout(root, 0.4)
       _ = AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
