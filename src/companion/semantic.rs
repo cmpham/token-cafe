@@ -113,15 +113,28 @@ impl SemanticMirror {
                         }
                     }
                 };
+                // Clearing CoreBluetooth's cache disconnects every peripheral on this adapter.
+                let single_board = boards.len() == 1;
                 let mut tasks = vec![];
                 for (i, board) in boards.into_iter().enumerate() {
                     let discovery = discovery.clone();
                     let shared = shared.clone();
                     let status = status.clone();
                     tasks.push(tokio::spawn(async move {
+                        let mut misses = 0;
                         loop {
+                            if single_board && misses >= 3 {
+                                misses = 0;
+                                match timeout(Duration::from_secs(5), discovery.reset_scan()).await {
+                                    Ok(Ok(())) => eprintln!("BLE v2 {}: cleared stale discovery cache", board.name),
+                                    Ok(Err(e)) => eprintln!("BLE v2 cache reset failed: {e}"),
+                                    Err(_) => eprintln!("BLE v2 cache reset timed out"),
+                                }
+                            }
                             status.lock().unwrap()[i] = format!("{} connecting", board.name);
-                            let text = match run(&discovery, &board, shared.clone(), status.clone(), i).await {
+                            let text = match run(&discovery, &board, shared.clone(), status.clone(), i, &mut misses)
+                                .await
+                            {
                                 Ok(()) => "disconnected".into(),
                                 Err(e) => {
                                     eprintln!("{} BLE v2 {}: {e}", chrono::Local::now().format("%H:%M:%S"), board.name);
@@ -197,6 +210,14 @@ impl Discovery {
         Ok(Self { adapter, started: tokio::sync::Mutex::new(None) })
     }
 
+    async fn reset_scan(&self) -> Result<(), Error> {
+        let mut started = self.started.lock().await;
+        self.adapter.stop_scan().await?;
+        *started = None;
+        self.adapter.clear_peripherals().await?;
+        Ok(())
+    }
+
     async fn renew_scan(&self) -> Result<(), Error> {
         let mut started = self.started.lock().await;
         if started.is_some_and(|at| at.elapsed() < Duration::from_secs(5)) {
@@ -232,7 +253,7 @@ async fn discover(discovery: &Discovery, board: &Board) -> Result<Peripheral, Er
         }
     }
     if candidates.len() != 1 {
-        return Err("Registered board absent or ambiguous".into());
+        return Err(format!("Expected one registered board, found {}", candidates.len()).into());
     }
     Ok(candidates.remove(0))
 }
@@ -317,9 +338,12 @@ async fn run(
     shared: Arc<Mutex<Store>>,
     status: Arc<Mutex<Vec<String>>>,
     index: usize,
+    misses: &mut u32,
 ) -> Result<(), Error> {
     let start = Instant::now();
+    *misses = misses.saturating_add(1);
     let mut link = connect(discovery, board, start).await?;
+    *misses = 0;
     status.lock().unwrap()[index] = format!("{} synchronizing v2", board.name);
     let result = serve(board, &mut link, shared, status, index, start).await;
     let _ = timeout(Duration::from_secs(2), link.peripheral.disconnect()).await;
